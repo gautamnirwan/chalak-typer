@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Keycap shadow / side -->
+    <path
+        android:fillColor="#FFB9A7FF"
+        android:pathData="M39,34h28a12,12 0 0 1 12,12v28a12,12 0 0 1 -12,12h-28a12,12 0 0 1 -12,-12v-28a12,12 0 0 1 12,-12z" />
+
+    <!-- Keycap top -->
+    <path
+        android:fillColor="#FFF6F3FF"
+        android:pathData="M39,31h28a12,12 0 0 1 12,12v28a12,12 0 0 1 -12,12h-28a12,12 0 0 1 -12,-12v-28a12,12 0 0 1 12,-12z" />
+
+    <!-- Letter C -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M62.96,48.64A13,13 0 1 0 62.96,65.36"
+        android:strokeColor="#FF5B2BD6"
+        android:strokeLineCap="round"
+        android:strokeWidth="6.5" />
+
+    <!-- Big AI sparkle -->
+    <path
+        android:pathData="M75,25Q76.6,33.4 85,35Q76.6,36.6 75,45Q73.4,36.6 65,35Q73.4,33.4 75,25z"
+        android:strokeColor="#FF3A1C9E"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.5">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="85"
+                android:endY="45"
+                android:startX="65"
+                android:startY="25"
+                android:type="linear">
+                <item
+                    android:color="#FFFFE680"
+                    android:offset="0" />
+                <item
+                    android:color="#FFFFB300"
+                    android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Small sparkle -->
+    <path
+        android:fillColor="#FFFFE680"
+        android:pathData="M31,24Q31.5,27.5 35,28Q31.5,28.5 31,32Q30.5,28.5 27,28Q30.5,27.5 31,24z" />
+</vector>

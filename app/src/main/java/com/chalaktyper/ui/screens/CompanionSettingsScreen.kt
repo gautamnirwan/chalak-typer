@@ -1,0 +1,641 @@
+package com.chalaktyper.ui.screens
+
+import android.content.Intent
+import android.provider.Settings
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.chalaktyper.data.AppSettings
+import com.chalaktyper.data.AppearanceMode
+import com.chalaktyper.data.GeminiModelOption
+import com.chalaktyper.data.HapticStrength
+import com.chalaktyper.data.KeyboardHeightOption
+import com.chalaktyper.data.KeyboardThemeAccent
+import com.chalaktyper.data.TargetLanguageOption
+import com.chalaktyper.data.ThinkingLevelOption
+import com.chalaktyper.ime.SupportedChatApps
+import com.chalaktyper.ui.ApiValidationState
+import com.chalaktyper.ui.ImeSystemStatus
+import com.chalaktyper.ui.components.GlassCard
+import com.chalaktyper.ui.theme.LocalExtendedColors
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun CompanionSettingsScreen(
+    settings: AppSettings,
+    systemStatus: ImeSystemStatus,
+    validationState: ApiValidationState,
+    onSaveAndValidateKey: (String) -> Unit,
+    onSelectModel: (GeminiModelOption) -> Unit,
+    onSelectThinkingLevel: (ThinkingLevelOption) -> Unit,
+    onSelectTargetLanguage: (String) -> Unit,
+    onTogglePreserveTone: (Boolean) -> Unit,
+    onToggleAutoTranslate: (Boolean) -> Unit,
+    onToggleScreenContext: (Boolean) -> Unit,
+    onSelectHapticStrength: (HapticStrength) -> Unit,
+    onToggleKeyPressSound: (Boolean) -> Unit,
+    onToggleKeyPreview: (Boolean) -> Unit,
+    onToggleNumbersRow: (Boolean) -> Unit,
+    onToggleAutoCapitalize: (Boolean) -> Unit,
+    onSelectKeyboardHeight: (KeyboardHeightOption) -> Unit,
+    onSelectAppearanceMode: (AppearanceMode) -> Unit,
+    onSelectThemeAccent: (KeyboardThemeAccent) -> Unit
+) {
+    val context = LocalContext.current
+    val ext = LocalExtendedColors.current
+    var apiKeyInput by remember { mutableStateOf(settings.geminiApiKey) }
+    var showKeyPlaintext by remember { mutableStateOf(false) }
+    var languageMenuExpanded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(settings.geminiApiKey) {
+        if (apiKeyInput.isEmpty() && settings.geminiApiKey.isNotEmpty()) {
+            apiKeyInput = settings.geminiApiKey
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 112.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        // 1. Gemini API Key Card
+        item {
+            GlassCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column {
+                        Text(
+                            text = "Gemini API Key",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Model: ${settings.selectedModel.modelId}",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.VerifiedUser,
+                        contentDescription = null,
+                        tint = if (settings.apiKeyValidated) MaterialTheme.colorScheme.primary else ext.outlineMuted,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Text(
+                    text = "API Key (DataStore Preferences)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+
+                OutlinedTextField(
+                    value = apiKeyInput,
+                    onValueChange = { apiKeyInput = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    placeholder = { Text("AIzaSy...", color = ext.outlineMuted) },
+                    textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp),
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Key,
+                            contentDescription = null,
+                            tint = ext.outlineMuted,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    },
+                    trailingIcon = {
+                        IconButton(onClick = { showKeyPlaintext = !showKeyPlaintext }) {
+                            Icon(
+                                imageVector = if (showKeyPlaintext) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                contentDescription = "Toggle key visibility"
+                            )
+                        }
+                    },
+                    visualTransformation = if (showKeyPlaintext) VisualTransformation.None else PasswordVisualTransformation(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = ext.surfaceLowest.copy(alpha = 0.85f),
+                        unfocusedContainerColor = ext.surfaceLowest.copy(alpha = 0.80f),
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                    )
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    val statusText = when (validationState) {
+                        is ApiValidationState.Testing -> "Checking connection..."
+                        is ApiValidationState.Valid -> "Key verified • ${validationState.latencyMs}ms latency"
+                        is ApiValidationState.Invalid -> validationState.message
+                        ApiValidationState.Idle -> when {
+                            settings.apiKeyValidated && settings.lastValidationLatencyMs > 0 ->
+                                "Key verified • ${settings.lastValidationLatencyMs}ms latency"
+                            settings.apiKeyValidated -> "Key verified ✓"
+                            settings.hasApiKey -> "Saved • tap Validate Key"
+                            else -> "Enter Google AI Studio key"
+                        }
+                    }
+                    val statusColor = when (validationState) {
+                        is ApiValidationState.Invalid -> MaterialTheme.colorScheme.error
+                        is ApiValidationState.Valid -> MaterialTheme.colorScheme.primary
+                        else -> if (settings.apiKeyValidated) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = statusColor,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
+                    )
+
+                    Button(
+                        onClick = { onSaveAndValidateKey(apiKeyInput) },
+                        enabled = validationState !is ApiValidationState.Testing,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        )
+                    ) {
+                        if (validationState is ApiValidationState.Testing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(15.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                        }
+                        Text("Validate Key", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Text(
+                    text = "Gemini Model (Interactions API)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    GeminiModelOption.entries.forEach { model ->
+                        FilterChip(
+                            selected = settings.selectedModel == model,
+                            onClick = { onSelectModel(model) },
+                            label = { Text(model.displayName, fontSize = 12.sp) }
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Thinking Depth",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    ThinkingLevelOption.entries.forEach { level ->
+                        val enabled = level != ThinkingLevelOption.MINIMAL || settings.selectedModel.supportsMinimalThinking
+                        FilterChip(
+                            selected = settings.thinkingLevel == level,
+                            onClick = { if (enabled) onSelectThinkingLevel(level) },
+                            enabled = enabled,
+                            label = { Text(level.label, fontSize = 12.sp) }
+                        )
+                    }
+                }
+            }
+        }
+
+        // 2. Smart Reply Screen Reader Section
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Smart Reply Screen Reader",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold
+                )
+                GlassCard {
+                    CheckboxSettingRow(
+                        title = "Read Chat Screens Automatically",
+                        subtitle = "Read visible incoming messages in chat apps when tapping Reply (fallback: Clipboard)",
+                        checked = settings.screenContextEnabled,
+                        onCheckedChange = onToggleScreenContext
+                    )
+
+                    SettingsDivider()
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Forum,
+                                contentDescription = null,
+                                tint = if (systemStatus.isScreenReaderEnabled) ext.success else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = if (systemStatus.isScreenReaderEnabled) {
+                                        "Accessibility Reader Active"
+                                    } else {
+                                        "Accessibility Permission Needed"
+                                    },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "Ephemeral in-memory only · never saved",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                )
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Text(
+                                text = if (systemStatus.isScreenReaderEnabled) "Manage" else "Enable",
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        SupportedChatApps.displayNamesSummary.forEach { appName ->
+                            Surface(
+                                color = ext.surfaceHigh.copy(alpha = 0.85f),
+                                shape = CircleShape,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
+                                Text(
+                                    text = appName,
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Translation Section
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Translation",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold
+                )
+                GlassCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Target Language",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Used by toolbar Translate toggle",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Box {
+                            Surface(
+                                onClick = { languageMenuExpanded = true },
+                                color = ext.surfaceHigh.copy(alpha = 0.85f),
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = settings.targetLanguage,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Icon(
+                                        imageVector = Icons.Rounded.ArrowDropDown,
+                                        contentDescription = "Choose language",
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            DropdownMenu(
+                                expanded = languageMenuExpanded,
+                                onDismissRequest = { languageMenuExpanded = false }
+                            ) {
+                                TargetLanguageOption.supportedLanguages.forEach { lang ->
+                                    DropdownMenuItem(
+                                        text = { Text("${lang.flag} ${lang.name} (${lang.nativeLabel})") },
+                                        onClick = {
+                                            onSelectTargetLanguage(lang.name)
+                                            languageMenuExpanded = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    SettingsDivider()
+
+                    CheckboxSettingRow(
+                        title = "Preserve Original Tone",
+                        subtitle = "Keep casual or formal register",
+                        checked = settings.preserveToneOnTranslate,
+                        onCheckedChange = onTogglePreserveTone
+                    )
+
+                    SettingsDivider()
+
+                    CheckboxSettingRow(
+                        title = "Auto-Translate on Send",
+                        subtitle = "Automatically translate draft when pressing Send",
+                        checked = settings.autoTranslateMode,
+                        onCheckedChange = onToggleAutoTranslate
+                    )
+                }
+            }
+        }
+
+        // 3. Keyboard & Haptics Section
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Keyboard & Haptics",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold
+                )
+                GlassCard {
+                    CheckboxSettingRow(
+                        title = "Haptic Feedback",
+                        subtitle = if (settings.hapticStrength == HapticStrength.OFF) {
+                            "Disabled"
+                        } else {
+                            "Vibrate on keycap press (${settings.hapticStrength.durationMs}ms)"
+                        },
+                        checked = settings.hapticStrength != HapticStrength.OFF,
+                        onCheckedChange = { enabled ->
+                            onSelectHapticStrength(if (enabled) HapticStrength.MEDIUM else HapticStrength.OFF)
+                        }
+                    )
+
+                    if (settings.hapticStrength != HapticStrength.OFF) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(HapticStrength.LIGHT, HapticStrength.MEDIUM, HapticStrength.STRONG).forEach { level ->
+                                FilterChip(
+                                    selected = settings.hapticStrength == level,
+                                    onClick = { onSelectHapticStrength(level) },
+                                    label = { Text(level.label, fontSize = 12.sp) }
+                                )
+                            }
+                        }
+                    }
+
+                    SettingsDivider()
+
+                    CheckboxSettingRow(
+                        title = "Keypress Sound",
+                        subtitle = "Subtle mechanical click audio",
+                        checked = settings.keyPressSound,
+                        onCheckedChange = onToggleKeyPressSound
+                    )
+
+                    SettingsDivider()
+
+                    CheckboxSettingRow(
+                        title = "Key Preview Popup",
+                        subtitle = "Show enlarged character on tap",
+                        checked = settings.keyPreviewPopup,
+                        onCheckedChange = onToggleKeyPreview
+                    )
+
+                    SettingsDivider()
+
+                    CheckboxSettingRow(
+                        title = "Dedicated Number Row",
+                        subtitle = "Pin 1–0 above QWERTY keys",
+                        checked = settings.showNumbersRow,
+                        onCheckedChange = onToggleNumbersRow
+                    )
+
+                    SettingsDivider()
+
+                    CheckboxSettingRow(
+                        title = "Auto-Capitalize Sentences",
+                        subtitle = "Capitalize first letter after punctuation",
+                        checked = settings.autoCapitalize,
+                        onCheckedChange = onToggleAutoCapitalize
+                    )
+
+                    SettingsDivider()
+
+                    Text(
+                        text = "Appearance & Size",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AppearanceMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = settings.appearanceMode == mode,
+                                onClick = { onSelectAppearanceMode(mode) },
+                                label = { Text(mode.label, fontSize = 12.sp) }
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        KeyboardHeightOption.entries.forEach { height ->
+                            FilterChip(
+                                selected = settings.keyboardHeight == height,
+                                onClick = { onSelectKeyboardHeight(height) },
+                                label = { Text("${height.label} (${height.keyHeightDp}dp)", fontSize = 12.sp) }
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        KeyboardThemeAccent.entries.forEach { accent ->
+                            FilterChip(
+                                selected = settings.themeAccent == accent,
+                                onClick = { onSelectThemeAccent(accent) },
+                                leadingIcon = {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(12.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(accent.primaryHex))
+                                    )
+                                },
+                                label = { Text(accent.label, fontSize = 12.sp) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsDivider() {
+    Spacer(modifier = Modifier.height(12.dp))
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    Spacer(modifier = Modifier.height(12.dp))
+}
+
+@Composable
+private fun CheckboxSettingRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Checkbox(
+            checked = checked,
+            onCheckedChange = onCheckedChange
+        )
+    }
+}

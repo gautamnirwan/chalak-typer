@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Keycap outline -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M39,31h28a12,12 0 0 1 12,12v28a12,12 0 0 1 -12,12h-28a12,12 0 0 1 -12,-12v-28a12,12 0 0 1 12,-12z"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="4" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M62.96,48.64A13,13 0 1 0 62.96,65.36"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeWidth="6.5" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M75,25Q76.6,33.4 85,35Q76.6,36.6 75,45Q73.4,36.6 65,35Q73.4,33.4 75,25z" />
+</vector>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Chalak Typer</string>
+    <string name="ime_name">Chalak Typer AI Keyboard</string>
+    <string name="subtype_en_us">English (US) · AI</string>
+    <string name="subtype_en_in">English (India) · AI</string>
+    <string name="accessibility_service_label">Chalak Typer Chat Context Reader</string>
+    <string name="accessibility_service_description">Reads visible messages in supported messaging apps (WhatsApp, Instagram, Telegram, Messages) solely when you request Smart Replies. Nothing is logged or saved to disk.</string>
+</resources>

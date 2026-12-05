@@ -1,0 +1,813 @@
+package com.chalaktyper.ime
+
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.inputmethodservice.InputMethodService
+import android.os.Handler
+import android.os.Looper
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.widget.LinearLayout
+import com.chalaktyper.ChalakApplication
+import com.chalaktyper.ai.GeminiErrorType
+import com.chalaktyper.ai.GeminiResult
+import com.chalaktyper.ai.GeminiService
+import com.chalaktyper.data.AppSettings
+import com.chalaktyper.data.CustomTonePrompt
+import com.chalaktyper.data.SettingsRepository
+import com.chalaktyper.ui.MainActivity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+
+class ChalakInputMethodService : InputMethodService(),
+    ChalakKeyboardView.Listener,
+    AiToolbarView.Listener,
+    VoiceInputController.Callback {
+
+    private sealed interface RetryableAction {
+        data object GrammarFix : RetryableAction
+        data class ToneRewrite(val tone: CustomTonePrompt) : RetryableAction
+        data class Translate(val targetLanguage: String) : RetryableAction
+        data class SmartReplyClipboard(val sourceMessage: String) : RetryableAction
+        data class SmartReplyScreen(val chatContext: ChatScreenContext) : RetryableAction
+        data class VoiceCleanup(val rawTranscript: String) : RetryableAction
+    }
+
+    private data class PendingPreview(
+        val title: String,
+        val snapshot: TextSnapshot,
+        val suggestedText: String,
+        val latencyMs: Long,
+        val action: RetryableAction
+    )
+
+    private lateinit var settingsRepository: SettingsRepository
+    private lateinit var geminiService: GeminiService
+    private lateinit var voiceController: VoiceInputController
+
+    private var rootContainer: LinearLayout? = null
+    private var aiToolbarView: AiToolbarView? = null
+    private var keyboardView: ChalakKeyboardView? = null
+    private var emojiPickerView: EmojiPickerView? = null
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private var currentSettings: AppSettings = AppSettings()
+    private var keyboardMode: KeyboardMode = KeyboardMode.ALPHA
+    private var shiftState: ShiftState = ShiftState.OFF
+    private var actionMeta: ActionKeyMeta = KeyboardLayoutModel.resolveActionMeta(null)
+    private var panelState: AiPanelState = AiPanelState.MainToolbar
+    private var isProtectedInput: Boolean = false
+
+    private var activeAiJob: Job? = null
+    private var pendingPreview: PendingPreview? = null
+    private var lastRetryAction: RetryableAction? = null
+    private var lastUndoSnapshot: UndoSnapshot? = null
+    private var lastAutoTranslatedOutput: String? = null
+
+    private val autoDismissBannerRunnable = Runnable {
+        if (panelState is AiPanelState.StatusBanner) {
+            panelState = defaultIdlePanelState()
+            refreshUi()
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        val container = (applicationContext as ChalakApplication).container
+        settingsRepository = container.settingsRepository
+        geminiService = container.geminiService
+        voiceController = VoiceInputController(this, this)
+        currentSettings = settingsRepository.settingsState.value
+
+        serviceScope.launch {
+            settingsRepository.settingsState.collect { updated ->
+                currentSettings = updated
+                refreshUi()
+            }
+        }
+    }
+
+    override fun onCreateInputView(): View {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFF0E121B.toInt())
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        val toolbar = AiToolbarView(this, this)
+        val keyboard = ChalakKeyboardView(this).apply {
+            listener = this@ChalakInputMethodService
+        }
+        val emoji = EmojiPickerView(
+            context = this,
+            onEmojiSelected = { emojiChar -> handleEmojiSelected(emojiChar) },
+            onBackspace = { onBackspace(deleteWord = false) },
+            onBackToKeyboard = { onSwitchMode(KeyboardMode.ALPHA) }
+        ).apply {
+            visibility = View.GONE
+        }
+
+        root.addView(toolbar)
+        root.addView(keyboard)
+        root.addView(emoji)
+
+        rootContainer = root
+        aiToolbarView = toolbar
+        keyboardView = keyboard
+        emojiPickerView = emoji
+
+        refreshUi()
+        return root
+    }
+
+    override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
+        super.onStartInputView(info, restarting)
+        val palette = ImePalette.resolve(this, currentSettings)
+        window?.window?.navigationBarColor = palette.deckBackground
+        rootContainer?.setBackgroundColor(palette.deckBackground)
+
+        activeAiJob?.cancel()
+        voiceController.cancel()
+        pendingPreview = null
+        lastAutoTranslatedOutput = null
+        keyboardMode = KeyboardMode.ALPHA
+        isProtectedInput = InputConnectionHelper.isProtectedField(info)
+        actionMeta = KeyboardLayoutModel.resolveActionMeta(info)
+        panelState = defaultIdlePanelState()
+
+        syncAutoCaps(info)
+        refreshUi()
+    }
+
+    override fun onUpdateSelection(
+        oldSelStart: Int,
+        oldSelEnd: Int,
+        newSelStart: Int,
+        newSelEnd: Int,
+        candidatesStart: Int,
+        candidatesEnd: Int
+    ) {
+        super.onUpdateSelection(
+            oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd
+        )
+        if (keyboardMode == KeyboardMode.ALPHA && shiftState != ShiftState.CAPS_LOCK) {
+            syncAutoCaps(currentInputEditorInfo)
+            val palette = ImePalette.resolve(this, currentSettings)
+            keyboardView?.updateState(keyboardMode, shiftState, currentSettings, palette, actionMeta)
+        }
+    }
+
+    override fun onFinishInputView(finishingInput: Boolean) {
+        super.onFinishInputView(finishingInput)
+        activeAiJob?.cancel()
+        voiceController.cancel()
+        mainHandler.removeCallbacks(autoDismissBannerRunnable)
+        pendingPreview = null
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        activeAiJob?.cancel()
+        voiceController.destroy()
+        mainHandler.removeCallbacks(autoDismissBannerRunnable)
+        serviceScope.cancel()
+    }
+
+    // --- ChalakKeyboardView.Listener ---
+
+    override fun onCharacterKey(text: String) {
+        val ic = currentInputConnection ?: return
+        ic.commitText(text, 1)
+        lastAutoTranslatedOutput = null
+
+        if (keyboardMode == KeyboardMode.ALPHA && shiftState == ShiftState.SINGLE) {
+            shiftState = ShiftState.OFF
+        }
+        if (keyboardMode == KeyboardMode.ALPHA && currentSettings.autoCapitalize) {
+            syncAutoCaps(currentInputEditorInfo)
+        }
+        keyboardView?.updateState(keyboardMode, shiftState, currentSettings, ImePalette.resolve(this, currentSettings), actionMeta)
+    }
+
+    override fun onBackspace(deleteWord: Boolean) {
+        InputConnectionHelper.performSmartBackspace(currentInputConnection, deleteWord)
+        lastAutoTranslatedOutput = null
+        if (keyboardMode == KeyboardMode.ALPHA && currentSettings.autoCapitalize) {
+            syncAutoCaps(currentInputEditorInfo)
+            keyboardView?.updateState(keyboardMode, shiftState, currentSettings, ImePalette.resolve(this, currentSettings), actionMeta)
+        }
+    }
+
+    override fun onShiftTap(isDoubleTap: Boolean) {
+        if (keyboardMode != KeyboardMode.ALPHA) return
+        shiftState = when {
+            isDoubleTap -> ShiftState.CAPS_LOCK
+            shiftState == ShiftState.OFF -> ShiftState.SINGLE
+            else -> ShiftState.OFF
+        }
+        keyboardView?.updateState(keyboardMode, shiftState, currentSettings, ImePalette.resolve(this, currentSettings), actionMeta)
+    }
+
+    override fun onShiftLongPress() {
+        if (keyboardMode != KeyboardMode.ALPHA) return
+        shiftState = if (shiftState == ShiftState.CAPS_LOCK) ShiftState.OFF else ShiftState.CAPS_LOCK
+        keyboardView?.updateState(keyboardMode, shiftState, currentSettings, ImePalette.resolve(this, currentSettings), actionMeta)
+    }
+
+    override fun onSpaceTap() {
+        val ic = currentInputConnection ?: return
+        ic.commitText(" ", 1)
+        lastAutoTranslatedOutput = null
+        if (keyboardMode == KeyboardMode.ALPHA && currentSettings.autoCapitalize) {
+            syncAutoCaps(currentInputEditorInfo)
+            keyboardView?.updateState(keyboardMode, shiftState, currentSettings, ImePalette.resolve(this, currentSettings), actionMeta)
+        }
+    }
+
+    override fun onCursorSlide(deltaSteps: Int) {
+        val ic = currentInputConnection ?: return
+        val extracted = ic.getExtractedText(android.view.inputmethod.ExtractedTextRequest(), 0)
+        if (extracted != null) {
+            InputConnectionHelper.moveCursorHorizontal(ic, deltaSteps)
+        } else {
+            val keyCode = if (deltaSteps < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
+            repeat(kotlin.math.abs(deltaSteps).coerceAtMost(4)) {
+                sendDownUpKeyEvents(keyCode)
+            }
+        }
+    }
+
+    override fun onActionKey() {
+        val ic = currentInputConnection ?: return
+
+        // If Auto-Translate Mode is enabled, translate draft before performing send/action
+        if (currentSettings.autoTranslateMode &&
+            !isProtectedInput &&
+            actionMeta.imeAction != EditorInfo.IME_ACTION_NONE
+        ) {
+            val snapshot = InputConnectionHelper.captureTextForAi(ic)
+            if (snapshot != null && snapshot.text != lastAutoTranslatedOutput) {
+                executeAutoTranslateBeforeSend(snapshot)
+                return
+            }
+        }
+
+        performEditorOrEnterAction()
+    }
+
+    override fun onSwitchMode(mode: KeyboardMode) {
+        keyboardMode = mode
+        refreshUi()
+    }
+
+    private fun handleEmojiSelected(emoji: String) {
+        val ic = currentInputConnection ?: return
+        ic.commitText(emoji, 1)
+        serviceScope.launch {
+            settingsRepository.recordRecentEmoji(emoji)
+        }
+    }
+
+    // --- AiToolbarView.Listener ---
+
+    override fun onFixGrammarClick() {
+        if (guardProtectedOrEmpty()) return
+        val snapshot = captureFieldOrShowHint("Type or select text to fix grammar.") ?: return
+        runRewriteAction(
+            action = RetryableAction.GrammarFix,
+            snapshot = snapshot,
+            loadingText = "Fixing grammar & spelling...",
+            previewTitle = "Grammar Fix"
+        )
+    }
+
+    override fun onOpenTonePickerClick() {
+        if (guardProtectedOrEmpty()) return
+        panelState = AiPanelState.TonePicker
+        refreshUi()
+    }
+
+    override fun onToneSelected(tone: CustomTonePrompt) {
+        if (guardProtectedOrEmpty()) return
+        val snapshot = captureFieldOrShowHint("Type or select text before choosing a tone.") ?: return
+        runRewriteAction(
+            action = RetryableAction.ToneRewrite(tone),
+            snapshot = snapshot,
+            loadingText = "Rewriting (${tone.name})...",
+            previewTitle = "${tone.emoji} ${tone.name}"
+        )
+    }
+
+    override fun onVoiceClick() {
+        if (isProtectedInput) {
+            showStatus("Voice AI is paused on protected fields.", isError = true)
+            return
+        }
+        activeAiJob?.cancel()
+        voiceController.startListening()
+    }
+
+    override fun onVoiceDoneClick() {
+        voiceController.stopAndFinalize()
+    }
+
+    override fun onVoiceCancelClick() {
+        voiceController.cancel()
+        panelState = defaultIdlePanelState()
+        refreshUi()
+    }
+
+    override fun onSmartReplyClick() {
+        if (isProtectedInput) {
+            showStatus("Smart Reply is paused on protected fields.", isError = true)
+            return
+        }
+
+        val activeAppPkg = currentInputEditorInfo?.packageName
+        val screenContext = if (currentSettings.screenContextEnabled) {
+            ScreenContextStore.getFreshContextOrNull()?.takeIf { ctx ->
+                activeAppPkg == null || ctx.packageName == activeAppPkg
+            }
+        } else {
+            null
+        }
+
+        if (screenContext != null) {
+            runSmartReplyFromScreen(screenContext)
+            return
+        }
+
+        val clipboardText = readClipboardText()
+        if (!clipboardText.isNullOrBlank()) {
+            runSmartReplyFromClipboard(clipboardText)
+            return
+        }
+
+        val isSupportedChat = SupportedChatApps.isSupported(activeAppPkg)
+        val needAccessibility = isSupportedChat &&
+            (!currentSettings.screenContextEnabled || !ScreenContextStore.serviceConnected.value)
+
+        showStatus(
+            message = if (needAccessibility) {
+                "Enable Chat Screen Reader in Settings or copy a message first."
+            } else {
+                "Copy a message or open WhatsApp / Instagram / Telegram to get replies."
+            },
+            isError = false,
+            showSettings = needAccessibility
+        )
+    }
+
+    override fun onSmartReplyChosen(reply: String) {
+        val ic = currentInputConnection ?: return
+        val before = ic.getTextBeforeCursor(2, 0)?.toString().orEmpty()
+        val needsLeadingSpace = before.isNotEmpty() && !before.last().isWhitespace()
+        val textToCommit = if (needsLeadingSpace) " $reply" else reply
+        lastUndoSnapshot = InputConnectionHelper.commitTextAtCursor(ic, textToCommit)
+        panelState = defaultIdlePanelState()
+        refreshUi()
+    }
+
+    override fun onTranslateNowClick() {
+        if (guardProtectedOrEmpty()) return
+        val snapshot = InputConnectionHelper.captureTextForAi(currentInputConnection)
+        if (snapshot == null) {
+            // If field is empty, open language/auto-translate controls instead of failing
+            panelState = AiPanelState.TranslateControls
+            refreshUi()
+            return
+        }
+        val targetLang = currentSettings.targetLanguage
+        runRewriteAction(
+            action = RetryableAction.Translate(targetLang),
+            snapshot = snapshot,
+            loadingText = "Translating to $targetLang...",
+            previewTitle = "🌐 Translated → $targetLang"
+        )
+    }
+
+    override fun onOpenTranslateControlsClick() {
+        if (guardProtectedOrEmpty()) return
+        panelState = AiPanelState.TranslateControls
+        refreshUi()
+    }
+
+    override fun onToggleAutoTranslate(enabled: Boolean) {
+        serviceScope.launch {
+            settingsRepository.setAutoTranslateMode(enabled)
+        }
+    }
+
+    override fun onSelectTargetLanguage(language: String) {
+        serviceScope.launch {
+            settingsRepository.setTargetLanguage(language)
+        }
+    }
+
+    override fun onPreviewReplaceClick() {
+        val preview = pendingPreview ?: return
+        val undo = InputConnectionHelper.replaceWithAiResult(
+            ic = currentInputConnection,
+            snapshot = preview.snapshot,
+            replacement = preview.suggestedText
+        )
+        if (undo != null) {
+            lastUndoSnapshot = undo
+        }
+        pendingPreview = null
+        panelState = defaultIdlePanelState()
+        refreshUi()
+    }
+
+    override fun onPreviewRetryClick() {
+        val action = pendingPreview?.action ?: lastRetryAction ?: return
+        retryAction(action)
+    }
+
+    override fun onPreviewCancelClick() {
+        activeAiJob?.cancel()
+        pendingPreview = null
+        panelState = defaultIdlePanelState()
+        refreshUi()
+    }
+
+    override fun onUndoClick() {
+        val undo = lastUndoSnapshot ?: return
+        val restored = InputConnectionHelper.undoAiReplacement(currentInputConnection, undo)
+        lastUndoSnapshot = null
+        if (restored) {
+            showStatus("Restored original text.", isError = false)
+        } else {
+            panelState = defaultIdlePanelState()
+            refreshUi()
+        }
+    }
+
+    override fun onRetryLastActionClick() {
+        val action = lastRetryAction ?: return
+        retryAction(action)
+    }
+
+    override fun onOpenSettingsClick() {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        startActivity(intent)
+    }
+
+    override fun onDismissPanelClick() {
+        activeAiJob?.cancel()
+        mainHandler.removeCallbacks(autoDismissBannerRunnable)
+        pendingPreview = null
+        panelState = defaultIdlePanelState()
+        refreshUi()
+    }
+
+    // --- VoiceInputController.Callback ---
+
+    override fun onVoiceStarted() {
+        mainHandler.removeCallbacks(autoDismissBannerRunnable)
+        panelState = AiPanelState.VoiceListening(partialText = "", rmsdB = 0f)
+        refreshUi()
+    }
+
+    override fun onVoicePartialResult(partialText: String) {
+        if (panelState is AiPanelState.VoiceListening) {
+            val currentRms = (panelState as AiPanelState.VoiceListening).rmsdB
+            panelState = AiPanelState.VoiceListening(partialText = partialText, rmsdB = currentRms)
+            refreshUi()
+        }
+    }
+
+    override fun onVoiceRmsChanged(rmsdB: Float) {
+        if (panelState is AiPanelState.VoiceListening) {
+            val currentPartial = (panelState as AiPanelState.VoiceListening).partialText
+            panelState = AiPanelState.VoiceListening(partialText = currentPartial, rmsdB = rmsdB)
+            refreshUi()
+        }
+    }
+
+    override fun onVoiceFinalResult(transcript: String) {
+        runVoiceCleanupAction(transcript)
+    }
+
+    override fun onVoiceError(message: String, needsPermission: Boolean) {
+        showStatus(
+            message = message,
+            isError = true,
+            showSettings = needsPermission
+        )
+    }
+
+    // --- Gemini Execution Orchestration ---
+
+    private fun runRewriteAction(
+        action: RetryableAction,
+        snapshot: TextSnapshot,
+        loadingText: String,
+        previewTitle: String
+    ) {
+        activeAiJob?.cancel()
+        mainHandler.removeCallbacks(autoDismissBannerRunnable)
+        lastRetryAction = action
+        pendingPreview = null
+        panelState = AiPanelState.Loading(loadingText)
+        refreshUi()
+
+        activeAiJob = serviceScope.launch {
+            val result = when (action) {
+                RetryableAction.GrammarFix ->
+                    geminiService.fixGrammar(snapshot.text, currentSettings)
+                is RetryableAction.ToneRewrite ->
+                    geminiService.rewriteTone(snapshot.text, action.tone, currentSettings)
+                is RetryableAction.Translate ->
+                    geminiService.translateText(snapshot.text, action.targetLanguage, currentSettings)
+                else -> return@launch
+            }
+
+            when (result) {
+                is GeminiResult.Success -> {
+                    val activeTab = when (action) {
+                        RetryableAction.GrammarFix -> ToolbarTab.FIX
+                        is RetryableAction.ToneRewrite -> ToolbarTab.TONE
+                        is RetryableAction.Translate -> ToolbarTab.TRANSLATE
+                        else -> ToolbarTab.NONE
+                    }
+                    pendingPreview = PendingPreview(
+                        title = previewTitle,
+                        snapshot = snapshot,
+                        suggestedText = result.data,
+                        latencyMs = result.latencyMs,
+                        action = action
+                    )
+                    panelState = AiPanelState.PreviewBanner(
+                        title = previewTitle,
+                        suggestedText = result.data,
+                        latencyMs = result.latencyMs,
+                        activeTab = activeTab
+                    )
+                    refreshUi()
+                }
+                is GeminiResult.Failure -> handleGeminiFailure(result)
+            }
+        }
+    }
+
+    private fun runSmartReplyFromScreen(chatContext: ChatScreenContext) {
+        activeAiJob?.cancel()
+        mainHandler.removeCallbacks(autoDismissBannerRunnable)
+        val action = RetryableAction.SmartReplyScreen(chatContext)
+        lastRetryAction = action
+        val contactSuffix = chatContext.contactName?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
+        panelState = AiPanelState.Loading("Reading ${chatContext.appDisplayName}$contactSuffix...")
+        refreshUi()
+
+        activeAiJob = serviceScope.launch {
+            when (val result = geminiService.generateSmartRepliesForThread(chatContext, currentSettings)) {
+                is GeminiResult.Success -> {
+                    panelState = AiPanelState.SmartReplies(
+                        sourceTitle = "Smart Reply · ${chatContext.appDisplayName}$contactSuffix",
+                        sourceSnippet = chatContext.latestIncomingMessage.orEmpty(),
+                        replies = result.data
+                    )
+                    refreshUi()
+                }
+                is GeminiResult.Failure -> handleGeminiFailure(result)
+            }
+        }
+    }
+
+    private fun runSmartReplyFromClipboard(clipboardMessage: String) {
+        activeAiJob?.cancel()
+        mainHandler.removeCallbacks(autoDismissBannerRunnable)
+        val action = RetryableAction.SmartReplyClipboard(clipboardMessage)
+        lastRetryAction = action
+        panelState = AiPanelState.Loading("Generating smart replies...")
+        refreshUi()
+
+        activeAiJob = serviceScope.launch {
+            when (val result = geminiService.generateSmartReplies(clipboardMessage, currentSettings)) {
+                is GeminiResult.Success -> {
+                    panelState = AiPanelState.SmartReplies(
+                        sourceTitle = "Smart Reply from Clipboard",
+                        sourceSnippet = clipboardMessage,
+                        replies = result.data
+                    )
+                    refreshUi()
+                }
+                is GeminiResult.Failure -> handleGeminiFailure(result)
+            }
+        }
+    }
+
+    private fun runVoiceCleanupAction(rawTranscript: String) {
+        activeAiJob?.cancel()
+        mainHandler.removeCallbacks(autoDismissBannerRunnable)
+        val action = RetryableAction.VoiceCleanup(rawTranscript)
+        lastRetryAction = action
+        panelState = AiPanelState.Loading("Formatting voice transcript...")
+        refreshUi()
+
+        activeAiJob = serviceScope.launch {
+            val result = geminiService.cleanVoiceTranscript(rawTranscript, currentSettings)
+            val ic = currentInputConnection
+            val before = ic?.getTextBeforeCursor(2, 0)?.toString().orEmpty()
+            val needsSpace = before.isNotEmpty() && !before.last().isWhitespace()
+
+            when (result) {
+                is GeminiResult.Success -> {
+                    val toCommit = if (needsSpace) " ${result.data}" else result.data
+                    lastUndoSnapshot = InputConnectionHelper.commitTextAtCursor(ic, toCommit)
+                    showStatus(
+                        message = "Voice formatted ✓",
+                        isError = false,
+                        showUndo = lastUndoSnapshot != null
+                    )
+                }
+                is GeminiResult.Failure -> {
+                    // Never lose user's dictated words on network/key failure: commit raw transcript as fallback
+                    val fallbackText = if (needsSpace) " $rawTranscript" else rawTranscript
+                    lastUndoSnapshot = InputConnectionHelper.commitTextAtCursor(ic, fallbackText)
+                    showStatus(
+                        message = "Inserted raw speech (${result.message})",
+                        isError = true,
+                        showSettings = result.type == GeminiErrorType.MISSING_API_KEY ||
+                            result.type == GeminiErrorType.INVALID_API_KEY,
+                        showUndo = lastUndoSnapshot != null
+                    )
+                }
+            }
+        }
+    }
+
+    private fun executeAutoTranslateBeforeSend(snapshot: TextSnapshot) {
+        activeAiJob?.cancel()
+        val targetLang = currentSettings.targetLanguage
+        panelState = AiPanelState.Loading("Auto-translating to $targetLang...")
+        refreshUi()
+
+        activeAiJob = serviceScope.launch {
+            when (val result = geminiService.translateText(snapshot.text, targetLang, currentSettings)) {
+                is GeminiResult.Success -> {
+                    lastUndoSnapshot = InputConnectionHelper.replaceWithAiResult(
+                        ic = currentInputConnection,
+                        snapshot = snapshot,
+                        replacement = result.data
+                    )
+                    lastAutoTranslatedOutput = result.data
+                    panelState = defaultIdlePanelState()
+                    refreshUi()
+                    performEditorOrEnterAction()
+                }
+                is GeminiResult.Failure -> handleGeminiFailure(result)
+            }
+        }
+    }
+
+    private fun retryAction(action: RetryableAction) {
+        when (action) {
+            RetryableAction.GrammarFix -> onFixGrammarClick()
+            is RetryableAction.ToneRewrite -> onToneSelected(action.tone)
+            is RetryableAction.Translate -> onTranslateNowClick()
+            is RetryableAction.SmartReplyClipboard -> runSmartReplyFromClipboard(action.sourceMessage)
+            is RetryableAction.SmartReplyScreen -> runSmartReplyFromScreen(action.chatContext)
+            is RetryableAction.VoiceCleanup -> runVoiceCleanupAction(action.rawTranscript)
+        }
+    }
+
+    private fun handleGeminiFailure(failure: GeminiResult.Failure) {
+        val needsSettings = failure.type == GeminiErrorType.MISSING_API_KEY ||
+            failure.type == GeminiErrorType.INVALID_API_KEY
+        showStatus(
+            message = failure.message,
+            isError = true,
+            showSettings = needsSettings,
+            showRetry = !needsSettings && lastRetryAction != null
+        )
+    }
+
+    private fun guardProtectedOrEmpty(): Boolean {
+        if (isProtectedInput) {
+            panelState = AiPanelState.ProtectedField
+            refreshUi()
+            return true
+        }
+        return false
+    }
+
+    private fun captureFieldOrShowHint(emptyHint: String): TextSnapshot? {
+        val snapshot = InputConnectionHelper.captureTextForAi(currentInputConnection)
+        if (snapshot == null) {
+            showStatus(emptyHint, isError = false)
+            return null
+        }
+        return snapshot
+    }
+
+    private fun showStatus(
+        message: String,
+        isError: Boolean,
+        showSettings: Boolean = false,
+        showRetry: Boolean = false,
+        showUndo: Boolean = false
+    ) {
+        mainHandler.removeCallbacks(autoDismissBannerRunnable)
+        panelState = AiPanelState.StatusBanner(
+            message = message,
+            isError = isError,
+            showSettingsAction = showSettings,
+            showRetryAction = showRetry,
+            showUndoAction = showUndo
+        )
+        refreshUi()
+        if (!isError && !showSettings) {
+            mainHandler.postDelayed(autoDismissBannerRunnable, 4200L)
+        }
+    }
+
+    private fun performEditorOrEnterAction() {
+        val ic = currentInputConnection ?: return
+        if (actionMeta.imeAction != EditorInfo.IME_ACTION_NONE) {
+            val handled = ic.performEditorAction(actionMeta.imeAction)
+            if (!handled) {
+                sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
+            }
+        } else {
+            ic.commitText("\n", 1)
+        }
+    }
+
+    private fun syncAutoCaps(info: EditorInfo?) {
+        if (!currentSettings.autoCapitalize || info == null) {
+            if (shiftState == ShiftState.SINGLE) shiftState = ShiftState.OFF
+            return
+        }
+        val ic = currentInputConnection ?: return
+        val caps = ic.getCursorCapsMode(info.inputType)
+        shiftState = if (caps != 0) ShiftState.SINGLE else ShiftState.OFF
+    }
+
+    private fun readClipboardText(): String? {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return null
+        val clip = cm.primaryClip ?: return null
+        if (clip.itemCount == 0) return null
+        return clip.getItemAt(0).coerceToText(this)?.toString()?.trim()
+    }
+
+    private fun defaultIdlePanelState(): AiPanelState {
+        return if (isProtectedInput) AiPanelState.ProtectedField else AiPanelState.MainToolbar
+    }
+
+    private fun refreshUi() {
+        val palette = ImePalette.resolve(this, currentSettings)
+        window?.window?.navigationBarColor = palette.deckBackground
+        rootContainer?.setBackgroundColor(palette.deckBackground)
+
+        val effectivePanel = if (isProtectedInput && panelState is AiPanelState.MainToolbar) {
+            AiPanelState.ProtectedField
+        } else {
+            panelState
+        }
+        aiToolbarView?.renderState(
+            state = effectivePanel,
+            settings = currentSettings,
+            palette = palette,
+            canUndo = lastUndoSnapshot != null
+        )
+
+        val keyboard = keyboardView ?: return
+        val emoji = emojiPickerView ?: return
+
+        if (keyboardMode == KeyboardMode.EMOJI) {
+            keyboard.visibility = View.GONE
+            emoji.visibility = View.VISIBLE
+            emoji.updateState(
+                recent = currentSettings.recentEmojis,
+                palette = palette,
+                targetHeightPx = keyboard.currentKeyboardHeightPx()
+            )
+        } else {
+            emoji.visibility = View.GONE
+            keyboard.visibility = View.VISIBLE
+            keyboard.updateState(
+                mode = keyboardMode,
+                shiftState = shiftState,
+                settings = currentSettings,
+                palette = palette,
+                actionMeta = actionMeta
+            )
+        }
+    }
+}

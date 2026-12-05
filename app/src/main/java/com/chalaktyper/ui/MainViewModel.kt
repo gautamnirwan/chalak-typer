@@ -1,0 +1,217 @@
+package com.chalaktyper.ui
+
+import android.Manifest
+import android.app.Application
+import android.content.ComponentName
+import android.content.Context
+import android.content.pm.PackageManager
+import android.provider.Settings
+import android.view.inputmethod.InputMethodManager
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.chalaktyper.ChalakApplication
+import com.chalaktyper.ai.GeminiResult
+import com.chalaktyper.data.AppSettings
+import com.chalaktyper.data.AppearanceMode
+import com.chalaktyper.data.GeminiModelOption
+import com.chalaktyper.data.HapticStrength
+import com.chalaktyper.data.KeyboardHeightOption
+import com.chalaktyper.data.KeyboardThemeAccent
+import com.chalaktyper.data.ThinkingLevelOption
+import com.chalaktyper.ime.ChalakInputMethodService
+import com.chalaktyper.ime.ScreenContextAccessibilityService
+import com.chalaktyper.ime.ScreenContextStore
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+data class ImeSystemStatus(
+    val isKeyboardEnabled: Boolean = false,
+    val isKeyboardSelected: Boolean = false,
+    val hasMicPermission: Boolean = false,
+    val isScreenReaderEnabled: Boolean = false
+) {
+    val completedStepsCount: Int
+        get() = listOf(isKeyboardEnabled, isKeyboardSelected, hasMicPermission).count { it }
+}
+
+sealed interface ApiValidationState {
+    data object Idle : ApiValidationState
+    data object Testing : ApiValidationState
+    data class Valid(val latencyMs: Long, val modelId: String) : ApiValidationState
+    data class Invalid(val message: String) : ApiValidationState
+}
+
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val container = (application as ChalakApplication).container
+    private val settingsRepository = container.settingsRepository
+    private val geminiService = container.geminiService
+
+    val settings: StateFlow<AppSettings> = settingsRepository.settingsState
+
+    private val _systemStatus = MutableStateFlow(ImeSystemStatus())
+    val systemStatus: StateFlow<ImeSystemStatus> = _systemStatus.asStateFlow()
+
+    private val _validationState = MutableStateFlow<ApiValidationState>(ApiValidationState.Idle)
+    val validationState: StateFlow<ApiValidationState> = _validationState.asStateFlow()
+
+    init {
+        refreshSystemStatus()
+    }
+
+    fun refreshSystemStatus() {
+        val context = getApplication<Application>()
+        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        val targetComponent = ComponentName(context, ChalakInputMethodService::class.java)
+
+        val enabled = imm?.enabledInputMethodList?.any { info ->
+            info.component == targetComponent || info.packageName == context.packageName
+        } ?: false
+
+        val defaultImeId = Settings.Secure.getString(
+            context.contentResolver,
+            Settings.Secure.DEFAULT_INPUT_METHOD
+        )
+        val defaultComponent = defaultImeId?.let { ComponentName.unflattenFromString(it) }
+        val selected = defaultComponent == targetComponent ||
+            defaultComponent?.packageName == context.packageName
+
+        val micGranted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+
+        val accessibilityEnabled = isAccessibilityServiceEnabled(context) ||
+            ScreenContextStore.serviceConnected.value
+
+        _systemStatus.value = ImeSystemStatus(
+            isKeyboardEnabled = enabled,
+            isKeyboardSelected = selected,
+            hasMicPermission = micGranted,
+            isScreenReaderEnabled = accessibilityEnabled
+        )
+    }
+
+    private fun isAccessibilityServiceEnabled(context: Context): Boolean {
+        val enabledServices = Settings.Secure.getString(
+            context.contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ) ?: return false
+        val expectedComponent = ComponentName(context, ScreenContextAccessibilityService::class.java)
+        return enabledServices
+            .split(':')
+            .mapNotNull { ComponentName.unflattenFromString(it) }
+            .any { it == expectedComponent }
+    }
+
+    fun saveAndValidateApiKey(rawKey: String) {
+        val trimmed = rawKey.trim()
+        viewModelScope.launch {
+            if (trimmed.isEmpty()) {
+                settingsRepository.saveApiKey("", validated = false)
+                _validationState.value = ApiValidationState.Invalid("API key cleared.")
+                return@launch
+            }
+
+            _validationState.value = ApiValidationState.Testing
+            settingsRepository.saveApiKey(trimmed, validated = false)
+
+            val current = settings.value
+            when (
+                val result = geminiService.validateApiKey(
+                    apiKey = trimmed,
+                    model = current.selectedModel,
+                    thinkingLevel = current.thinkingLevel
+                )
+            ) {
+                is GeminiResult.Success -> {
+                    settingsRepository.setApiKeyValidated(true, result.latencyMs)
+                    _validationState.value = ApiValidationState.Valid(
+                        latencyMs = result.latencyMs,
+                        modelId = result.modelUsed
+                    )
+                }
+                is GeminiResult.Failure -> {
+                    settingsRepository.setApiKeyValidated(false)
+                    _validationState.value = ApiValidationState.Invalid(result.message)
+                }
+            }
+        }
+    }
+
+    fun clearValidationFeedback() {
+        _validationState.value = ApiValidationState.Idle
+    }
+
+    fun setSelectedModel(model: GeminiModelOption) {
+        viewModelScope.launch { settingsRepository.setSelectedModel(model) }
+    }
+
+    fun setThinkingLevel(level: ThinkingLevelOption) {
+        viewModelScope.launch { settingsRepository.setThinkingLevel(level) }
+    }
+
+    fun setTargetLanguage(language: String) {
+        viewModelScope.launch { settingsRepository.setTargetLanguage(language) }
+    }
+
+    fun setAutoTranslateMode(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setAutoTranslateMode(enabled) }
+    }
+
+    fun setPreserveToneOnTranslate(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setPreserveToneOnTranslate(enabled) }
+    }
+
+    fun setScreenContextEnabled(enabled: Boolean) {
+        if (!enabled) {
+            ScreenContextStore.clear()
+        }
+        viewModelScope.launch { settingsRepository.setScreenContextEnabled(enabled) }
+    }
+
+    fun saveCustomTone(id: String?, name: String, emoji: String, instruction: String) {
+        viewModelScope.launch {
+            settingsRepository.addOrUpdateCustomTone(id = id, name = name, emoji = emoji, instruction = instruction)
+        }
+    }
+
+    fun deleteCustomTone(id: String) {
+        viewModelScope.launch { settingsRepository.deleteCustomTone(id) }
+    }
+
+    fun setShowNumbersRow(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setShowNumbersRow(enabled) }
+    }
+
+    fun setAutoCapitalize(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setAutoCapitalize(enabled) }
+    }
+
+    fun setKeyPreviewPopup(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setKeyPreviewPopup(enabled) }
+    }
+
+    fun setKeyPressSound(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setKeyPressSound(enabled) }
+    }
+
+    fun setHapticStrength(strength: HapticStrength) {
+        viewModelScope.launch { settingsRepository.setHapticStrength(strength) }
+    }
+
+    fun setKeyboardHeight(height: KeyboardHeightOption) {
+        viewModelScope.launch { settingsRepository.setKeyboardHeight(height) }
+    }
+
+    fun setAppearanceMode(mode: AppearanceMode) {
+        viewModelScope.launch { settingsRepository.setAppearanceMode(mode) }
+    }
+
+    fun setThemeAccent(accent: KeyboardThemeAccent) {
+        viewModelScope.launch { settingsRepository.setThemeAccent(accent) }
+    }
+}
