@@ -95,7 +95,7 @@ class EmojiPickerView(
 
     init {
         orientation = LinearLayout.VERTICAL
-        setBackgroundColor(palette.deckBackground)
+        setBackgroundColor(Color.TRANSPARENT)
 
         val categoryBar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -181,7 +181,7 @@ class EmojiPickerView(
     fun updateState(recent: List<String>, palette: ImePalette, targetHeightPx: Int) {
         this.recentEmojis = recent
         this.palette = palette
-        setBackgroundColor(palette.deckBackground)
+        setBackgroundColor(Color.TRANSPARENT)
 
         abcButton.setTextColor(palette.onSurface)
         abcButton.background = GradientDrawable().apply {

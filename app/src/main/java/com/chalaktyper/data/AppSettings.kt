@@ -122,14 +122,20 @@ data class CustomTonePrompt(
     val isBuiltin: Boolean = false
 )
 
-enum class KeyboardHeightOption(val label: String, val keyHeightDp: Int) {
-    COMPACT("Compact", 44),
-    NORMAL("Normal", 50),
-    TALL("Tall", 56);
+enum class KeyboardHeightOption(val label: String, val keyHeightDp: Int, val heightPercent: Int) {
+    COMPACT("Compact", 44, 88),
+    NORMAL("Normal", 50, 100),
+    TALL("Tall", 56, 115);
 
     companion object {
         fun fromName(name: String): KeyboardHeightOption =
             entries.firstOrNull { it.name == name } ?: NORMAL
+
+        fun closestForPercent(percent: Int): KeyboardHeightOption = when {
+            percent <= 93 -> COMPACT
+            percent >= 108 -> TALL
+            else -> NORMAL
+        }
     }
 }
 
@@ -240,6 +246,10 @@ data class AppSettings(
     val keyPressSound: Boolean = false,
     val hapticStrength: HapticStrength = HapticStrength.MEDIUM,
     val keyboardHeight: KeyboardHeightOption = KeyboardHeightOption.NORMAL,
+    val keyboardHeightPercent: Int = DEFAULT_HEIGHT_PERCENT,
+    val keyboardWidthPercent: Int = DEFAULT_WIDTH_PERCENT,
+    val keyboardHorizontalPositionPercent: Int = DEFAULT_HORIZONTAL_POS_PERCENT,
+    val keyboardBottomOffsetDp: Int = DEFAULT_BOTTOM_OFFSET_DP,
     val appearanceMode: AppearanceMode = AppearanceMode.DARK,
     val themeAccent: KeyboardThemeAccent = KeyboardThemeAccent.KEYFLOW_BLUE,
     val recentEmojis: List<String> = DEFAULT_RECENT_EMOJIS
@@ -251,6 +261,18 @@ data class AppSettings(
         get() = geminiApiKey.isNotBlank()
 
     companion object {
+        const val MIN_HEIGHT_PERCENT = 75
+        const val MAX_HEIGHT_PERCENT = 135
+        const val DEFAULT_HEIGHT_PERCENT = 100
+
+        const val MIN_WIDTH_PERCENT = 70
+        const val MAX_WIDTH_PERCENT = 100
+        const val DEFAULT_WIDTH_PERCENT = 100
+
+        const val DEFAULT_HORIZONTAL_POS_PERCENT = 50
+        const val MAX_BOTTOM_OFFSET_DP = 100
+        const val DEFAULT_BOTTOM_OFFSET_DP = 0
+
         val DEFAULT_RECENT_EMOJIS = listOf(
             "😀", "😂", "🥹", "😍", "🙏", "👍", "🔥", "✨",
             "🎉", "❤️", "🤔", "😎", "👏", "💯", "🚀", "🙌"

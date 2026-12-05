@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -49,6 +50,10 @@ class SettingsRepository(private val context: Context) {
         val KEY_PRESS_SOUND = booleanPreferencesKey("key_press_sound")
         val HAPTIC_STRENGTH = stringPreferencesKey("haptic_strength")
         val KEYBOARD_HEIGHT = stringPreferencesKey("keyboard_height")
+        val KEYBOARD_HEIGHT_PERCENT = intPreferencesKey("keyboard_height_percent")
+        val KEYBOARD_WIDTH_PERCENT = intPreferencesKey("keyboard_width_percent")
+        val KEYBOARD_HORIZ_POS_PERCENT = intPreferencesKey("keyboard_horiz_pos_percent")
+        val KEYBOARD_BOTTOM_OFFSET_DP = intPreferencesKey("keyboard_bottom_offset_dp")
         val APPEARANCE_MODE = stringPreferencesKey("appearance_mode")
         val THEME_ACCENT = stringPreferencesKey("theme_accent")
         val RECENT_EMOJIS_JSON = stringPreferencesKey("recent_emojis_json")
@@ -111,9 +116,23 @@ class SettingsRepository(private val context: Context) {
             hapticStrength = HapticStrength.fromName(
                 prefs[Keys.HAPTIC_STRENGTH] ?: HapticStrength.MEDIUM.name
             ),
-            keyboardHeight = KeyboardHeightOption.fromName(
-                prefs[Keys.KEYBOARD_HEIGHT] ?: KeyboardHeightOption.NORMAL.name
-            ),
+            keyboardHeight = run {
+                val fallbackPreset = KeyboardHeightOption.fromName(
+                    prefs[Keys.KEYBOARD_HEIGHT] ?: KeyboardHeightOption.NORMAL.name
+                )
+                val pct = prefs[Keys.KEYBOARD_HEIGHT_PERCENT] ?: fallbackPreset.heightPercent
+                KeyboardHeightOption.closestForPercent(pct)
+            },
+            keyboardHeightPercent = (
+                prefs[Keys.KEYBOARD_HEIGHT_PERCENT]
+                    ?: KeyboardHeightOption.fromName(prefs[Keys.KEYBOARD_HEIGHT] ?: KeyboardHeightOption.NORMAL.name).heightPercent
+                ).coerceIn(AppSettings.MIN_HEIGHT_PERCENT, AppSettings.MAX_HEIGHT_PERCENT),
+            keyboardWidthPercent = (prefs[Keys.KEYBOARD_WIDTH_PERCENT] ?: AppSettings.DEFAULT_WIDTH_PERCENT)
+                .coerceIn(AppSettings.MIN_WIDTH_PERCENT, AppSettings.MAX_WIDTH_PERCENT),
+            keyboardHorizontalPositionPercent = (prefs[Keys.KEYBOARD_HORIZ_POS_PERCENT] ?: AppSettings.DEFAULT_HORIZONTAL_POS_PERCENT)
+                .coerceIn(0, 100),
+            keyboardBottomOffsetDp = (prefs[Keys.KEYBOARD_BOTTOM_OFFSET_DP] ?: AppSettings.DEFAULT_BOTTOM_OFFSET_DP)
+                .coerceIn(0, AppSettings.MAX_BOTTOM_OFFSET_DP),
             appearanceMode = AppearanceMode.fromName(
                 prefs[Keys.APPEARANCE_MODE] ?: AppearanceMode.DARK.name
             ),
@@ -266,7 +285,61 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun setKeyboardHeight(height: KeyboardHeightOption) {
-        context.settingsDataStore.edit { it[Keys.KEYBOARD_HEIGHT] = height.name }
+        context.settingsDataStore.edit {
+            it[Keys.KEYBOARD_HEIGHT] = height.name
+            it[Keys.KEYBOARD_HEIGHT_PERCENT] = height.heightPercent
+        }
+    }
+
+    suspend fun setKeyboardHeightPercent(percent: Int) {
+        val clamped = percent.coerceIn(AppSettings.MIN_HEIGHT_PERCENT, AppSettings.MAX_HEIGHT_PERCENT)
+        context.settingsDataStore.edit {
+            it[Keys.KEYBOARD_HEIGHT_PERCENT] = clamped
+            it[Keys.KEYBOARD_HEIGHT] = KeyboardHeightOption.closestForPercent(clamped).name
+        }
+    }
+
+    suspend fun setKeyboardWidthPercent(percent: Int) {
+        val clamped = percent.coerceIn(AppSettings.MIN_WIDTH_PERCENT, AppSettings.MAX_WIDTH_PERCENT)
+        context.settingsDataStore.edit { it[Keys.KEYBOARD_WIDTH_PERCENT] = clamped }
+    }
+
+    suspend fun setKeyboardHorizontalPositionPercent(percent: Int) {
+        val clamped = percent.coerceIn(0, 100)
+        context.settingsDataStore.edit { it[Keys.KEYBOARD_HORIZ_POS_PERCENT] = clamped }
+    }
+
+    suspend fun setKeyboardBottomOffsetDp(offsetDp: Int) {
+        val clamped = offsetDp.coerceIn(0, AppSettings.MAX_BOTTOM_OFFSET_DP)
+        context.settingsDataStore.edit { it[Keys.KEYBOARD_BOTTOM_OFFSET_DP] = clamped }
+    }
+
+    suspend fun setKeyboardDimensionsAndPosition(
+        heightPercent: Int,
+        widthPercent: Int,
+        horizontalPositionPercent: Int,
+        bottomOffsetDp: Int
+    ) {
+        val clampedH = heightPercent.coerceIn(AppSettings.MIN_HEIGHT_PERCENT, AppSettings.MAX_HEIGHT_PERCENT)
+        val clampedW = widthPercent.coerceIn(AppSettings.MIN_WIDTH_PERCENT, AppSettings.MAX_WIDTH_PERCENT)
+        val clampedX = horizontalPositionPercent.coerceIn(0, 100)
+        val clampedY = bottomOffsetDp.coerceIn(0, AppSettings.MAX_BOTTOM_OFFSET_DP)
+        context.settingsDataStore.edit {
+            it[Keys.KEYBOARD_HEIGHT] = KeyboardHeightOption.closestForPercent(clampedH).name
+            it[Keys.KEYBOARD_HEIGHT_PERCENT] = clampedH
+            it[Keys.KEYBOARD_WIDTH_PERCENT] = clampedW
+            it[Keys.KEYBOARD_HORIZ_POS_PERCENT] = clampedX
+            it[Keys.KEYBOARD_BOTTOM_OFFSET_DP] = clampedY
+        }
+    }
+
+    suspend fun resetKeyboardLayout() {
+        setKeyboardDimensionsAndPosition(
+            heightPercent = AppSettings.DEFAULT_HEIGHT_PERCENT,
+            widthPercent = AppSettings.DEFAULT_WIDTH_PERCENT,
+            horizontalPositionPercent = AppSettings.DEFAULT_HORIZONTAL_POS_PERCENT,
+            bottomOffsetDp = AppSettings.DEFAULT_BOTTOM_OFFSET_DP
+        )
     }
 
     suspend fun setAppearanceMode(mode: AppearanceMode) {

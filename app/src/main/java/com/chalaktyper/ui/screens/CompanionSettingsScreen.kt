@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,15 +48,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -67,6 +72,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import com.chalaktyper.data.AppSettings
 import com.chalaktyper.data.AppearanceMode
 import com.chalaktyper.data.GeminiModelOption
@@ -111,6 +117,8 @@ fun CompanionSettingsScreen(
     onToggleNumbersRow: (Boolean) -> Unit,
     onToggleAutoCapitalize: (Boolean) -> Unit,
     onSelectKeyboardHeight: (KeyboardHeightOption) -> Unit,
+    onUpdateKeyboardLayout: (heightPercent: Int, widthPercent: Int, horizontalPositionPercent: Int, bottomOffsetDp: Int) -> Unit,
+    onResetKeyboardLayout: () -> Unit,
     onSelectAppearanceMode: (AppearanceMode) -> Unit,
     onSelectThemeAccent: (KeyboardThemeAccent) -> Unit
 ) {
@@ -119,6 +127,23 @@ fun CompanionSettingsScreen(
     var apiKeyInput by remember { mutableStateOf(settings.geminiApiKey) }
     var showKeyPlaintext by remember { mutableStateOf(false) }
     var languageMenuExpanded by remember { mutableStateOf(false) }
+
+    var draftHeightPct by remember { mutableFloatStateOf(settings.keyboardHeightPercent.toFloat()) }
+    var draftWidthPct by remember { mutableFloatStateOf(settings.keyboardWidthPercent.toFloat()) }
+    var draftHorizPosPct by remember { mutableFloatStateOf(settings.keyboardHorizontalPositionPercent.toFloat()) }
+    var draftBottomOffsetDp by remember { mutableFloatStateOf(settings.keyboardBottomOffsetDp.toFloat()) }
+
+    LaunchedEffect(
+        settings.keyboardHeightPercent,
+        settings.keyboardWidthPercent,
+        settings.keyboardHorizontalPositionPercent,
+        settings.keyboardBottomOffsetDp
+    ) {
+        draftHeightPct = settings.keyboardHeightPercent.toFloat()
+        draftWidthPct = settings.keyboardWidthPercent.toFloat()
+        draftHorizPosPct = settings.keyboardHorizontalPositionPercent.toFloat()
+        draftBottomOffsetDp = settings.keyboardBottomOffsetDp.toFloat()
+    }
     val gboardFileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
@@ -735,7 +760,7 @@ fun CompanionSettingsScreen(
                     SettingsDivider()
 
                     Text(
-                        text = "Appearance & Size",
+                        text = "Appearance & Accent",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -746,16 +771,6 @@ fun CompanionSettingsScreen(
                                 selected = settings.appearanceMode == mode,
                                 onClick = { onSelectAppearanceMode(mode) },
                                 label = { Text(mode.label, fontSize = 12.sp) }
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        KeyboardHeightOption.entries.forEach { height ->
-                            FilterChip(
-                                selected = settings.keyboardHeight == height,
-                                onClick = { onSelectKeyboardHeight(height) },
-                                label = { Text("${height.label} (${height.keyHeightDp}dp)", fontSize = 12.sp) }
                             )
                         }
                     }
@@ -784,6 +799,337 @@ fun CompanionSettingsScreen(
                 }
             }
         }
+
+        // 4. Keyboard Size & Position Section
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Keyboard Size & Position",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold
+                )
+                GlassCard {
+                    KeyboardLayoutPreview(
+                        heightPercent = draftHeightPct.roundToInt(),
+                        widthPercent = draftWidthPct.roundToInt(),
+                        horizontalPositionPercent = draftHorizPosPct.roundToInt(),
+                        bottomOffsetDp = draftBottomOffsetDp.roundToInt()
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Text(
+                        text = "Height Presets & Position",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        KeyboardHeightOption.entries.forEach { height ->
+                            FilterChip(
+                                selected = draftHeightPct.roundToInt() in (height.heightPercent - 4)..(height.heightPercent + 4),
+                                onClick = {
+                                    draftHeightPct = height.heightPercent.toFloat()
+                                    onSelectKeyboardHeight(height)
+                                },
+                                label = { Text("${height.label} (${height.heightPercent}%)", fontSize = 12.sp) }
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val curW = draftWidthPct.roundToInt()
+                        val curX = draftHorizPosPct.roundToInt()
+                        FilterChip(
+                            selected = curW in 78..86 && curX <= 10,
+                            onClick = {
+                                draftWidthPct = 82f
+                                draftHorizPosPct = 0f
+                                onUpdateKeyboardLayout(
+                                    draftHeightPct.roundToInt(),
+                                    82,
+                                    0,
+                                    draftBottomOffsetDp.roundToInt()
+                                )
+                            },
+                            label = { Text("◀ Left 82%", fontSize = 12.sp) }
+                        )
+                        FilterChip(
+                            selected = curW == AppSettings.MAX_WIDTH_PERCENT,
+                            onClick = {
+                                draftWidthPct = 100f
+                                draftHorizPosPct = 50f
+                                onUpdateKeyboardLayout(
+                                    draftHeightPct.roundToInt(),
+                                    100,
+                                    50,
+                                    draftBottomOffsetDp.roundToInt()
+                                )
+                            },
+                            label = { Text("Full Width", fontSize = 12.sp) }
+                        )
+                        FilterChip(
+                            selected = curW in 78..86 && curX >= 90,
+                            onClick = {
+                                draftWidthPct = 82f
+                                draftHorizPosPct = 100f
+                                onUpdateKeyboardLayout(
+                                    draftHeightPct.roundToInt(),
+                                    82,
+                                    100,
+                                    draftBottomOffsetDp.roundToInt()
+                                )
+                            },
+                            label = { Text("Right 82% ▶", fontSize = 12.sp) }
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    LabeledLayoutSlider(
+                        label = "Keyboard Height",
+                        valueText = "${draftHeightPct.roundToInt()}%",
+                        value = draftHeightPct,
+                        valueRange = AppSettings.MIN_HEIGHT_PERCENT.toFloat()..AppSettings.MAX_HEIGHT_PERCENT.toFloat(),
+                        onValueChange = { draftHeightPct = it },
+                        onValueChangeFinished = {
+                            onUpdateKeyboardLayout(
+                                draftHeightPct.roundToInt(),
+                                draftWidthPct.roundToInt(),
+                                draftHorizPosPct.roundToInt(),
+                                draftBottomOffsetDp.roundToInt()
+                            )
+                        }
+                    )
+
+                    LabeledLayoutSlider(
+                        label = "Keyboard Width",
+                        valueText = "${draftWidthPct.roundToInt()}%",
+                        value = draftWidthPct,
+                        valueRange = AppSettings.MIN_WIDTH_PERCENT.toFloat()..AppSettings.MAX_WIDTH_PERCENT.toFloat(),
+                        onValueChange = { draftWidthPct = it },
+                        onValueChangeFinished = {
+                            onUpdateKeyboardLayout(
+                                draftHeightPct.roundToInt(),
+                                draftWidthPct.roundToInt(),
+                                draftHorizPosPct.roundToInt(),
+                                draftBottomOffsetDp.roundToInt()
+                            )
+                        }
+                    )
+
+                    val isNarrow = draftWidthPct.roundToInt() < AppSettings.MAX_WIDTH_PERCENT
+                    LabeledLayoutSlider(
+                        label = if (isNarrow) "Horizontal Position" else "Horizontal Position (narrow width first)",
+                        valueText = when {
+                            !isNarrow -> "Centered"
+                            draftHorizPosPct.roundToInt() <= 10 -> "Left"
+                            draftHorizPosPct.roundToInt() >= 90 -> "Right"
+                            else -> "${draftHorizPosPct.roundToInt()}%"
+                        },
+                        value = draftHorizPosPct,
+                        valueRange = 0f..100f,
+                        enabled = isNarrow,
+                        onValueChange = { draftHorizPosPct = it },
+                        onValueChangeFinished = {
+                            onUpdateKeyboardLayout(
+                                draftHeightPct.roundToInt(),
+                                draftWidthPct.roundToInt(),
+                                draftHorizPosPct.roundToInt(),
+                                draftBottomOffsetDp.roundToInt()
+                            )
+                        }
+                    )
+
+                    LabeledLayoutSlider(
+                        label = "Vertical Position (Bottom Lift)",
+                        valueText = "${draftBottomOffsetDp.roundToInt()} dp",
+                        value = draftBottomOffsetDp,
+                        valueRange = 0f..AppSettings.MAX_BOTTOM_OFFSET_DP.toFloat(),
+                        onValueChange = { draftBottomOffsetDp = it },
+                        onValueChangeFinished = {
+                            onUpdateKeyboardLayout(
+                                draftHeightPct.roundToInt(),
+                                draftWidthPct.roundToInt(),
+                                draftHorizPosPct.roundToInt(),
+                                draftBottomOffsetDp.roundToInt()
+                            )
+                        }
+                    )
+
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Tip: Tap the resize button on the keyboard toolbar to drag edges directly while typing.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 10.dp)
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                draftHeightPct = AppSettings.DEFAULT_HEIGHT_PERCENT.toFloat()
+                                draftWidthPct = AppSettings.DEFAULT_WIDTH_PERCENT.toFloat()
+                                draftHorizPosPct = AppSettings.DEFAULT_HORIZONTAL_POS_PERCENT.toFloat()
+                                draftBottomOffsetDp = AppSettings.DEFAULT_BOTTOM_OFFSET_DP.toFloat()
+                                onResetKeyboardLayout()
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Text(text = "Reset", fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun KeyboardLayoutPreview(
+    heightPercent: Int,
+    widthPercent: Int,
+    horizontalPositionPercent: Int,
+    bottomOffsetDp: Int
+) {
+    val ext = LocalExtendedColors.current
+    val horizBias = ((horizontalPositionPercent - 50f) / 50f).coerceIn(-1f, 1f)
+    val previewDeckHeight = (46f * (heightPercent / 100f)).coerceIn(32f, 64f).dp
+    val previewBottomLift = (bottomOffsetDp * 0.34f).coerceIn(0f, 34f).dp
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(126.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(ext.surfaceLowest.copy(alpha = 0.92f))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+    ) {
+        Text(
+            text = "W $widthPercent% · H $heightPercent% · ↑ ${bottomOffsetDp}dp",
+            fontFamily = FontFamily.Monospace,
+            fontSize = 10.5.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.align(Alignment.TopStart)
+        )
+
+        Box(
+            modifier = Modifier
+                .align(BiasAlignment(horizBias, 1f))
+                .padding(bottom = previewBottomLift)
+                .fillMaxWidth(fraction = (widthPercent / 100f).coerceIn(0.65f, 1f))
+                .height(previewDeckHeight)
+                .clip(RoundedCornerShape(10.dp))
+                .background(ext.surfaceContainer)
+                .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.75f), RoundedCornerShape(10.dp))
+                .padding(horizontal = 6.dp, vertical = 5.dp)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.55f)
+                        .height(3.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.85f))
+                )
+                repeat(2) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(ext.surfaceHighest.copy(alpha = 0.8f))
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(0.22f)
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(ext.surfaceHigh)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(0.56f)
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(ext.surfaceHighest)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(0.22f)
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.75f))
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LabeledLayoutSlider(
+    label: String,
+    valueText: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    enabled: Boolean = true,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = valueText,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 12.sp,
+                color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Slider(
+            value = value.coerceIn(valueRange.start, valueRange.endInclusive),
+            onValueChange = onValueChange,
+            onValueChangeFinished = onValueChangeFinished,
+            valueRange = valueRange,
+            enabled = enabled,
+            colors = SliderDefaults.colors(
+                thumbColor = MaterialTheme.colorScheme.primary,
+                activeTrackColor = MaterialTheme.colorScheme.primary
+            )
+        )
     }
 }
 

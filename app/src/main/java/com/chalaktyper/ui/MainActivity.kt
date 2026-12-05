@@ -177,6 +177,8 @@ private fun ChalakCompanionApp(viewModel: MainViewModel) {
                         onToggleNumbersRow = viewModel::setShowNumbersRow,
                         onToggleAutoCapitalize = viewModel::setAutoCapitalize,
                         onSelectKeyboardHeight = viewModel::setKeyboardHeight,
+                        onUpdateKeyboardLayout = viewModel::setKeyboardDimensionsAndPosition,
+                        onResetKeyboardLayout = viewModel::resetKeyboardLayout,
                         onSelectAppearanceMode = viewModel::setAppearanceMode,
                         onSelectThemeAccent = viewModel::setThemeAccent
                     )

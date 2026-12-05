@@ -3,6 +3,9 @@ package com.chalaktyper.ime
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
 import android.os.Handler
 import android.os.Looper
@@ -10,6 +13,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import com.chalaktyper.ChalakApplication
 import com.chalaktyper.ai.GeminiErrorType
@@ -17,6 +21,7 @@ import com.chalaktyper.ai.GeminiResult
 import com.chalaktyper.ai.GeminiService
 import com.chalaktyper.data.AppSettings
 import com.chalaktyper.data.CustomTonePrompt
+import com.chalaktyper.data.KeyboardHeightOption
 import com.chalaktyper.data.SettingsRepository
 import com.chalaktyper.dictionary.WordRepository
 import com.chalaktyper.dictionary.WordSuggestion
@@ -31,6 +36,7 @@ import kotlinx.coroutines.launch
 class ChalakInputMethodService : InputMethodService(),
     ChalakKeyboardView.Listener,
     AiToolbarView.Listener,
+    KeyboardResizeOverlay.Listener,
     VoiceInputController.Callback {
 
     private sealed interface RetryableAction {
@@ -56,14 +62,17 @@ class ChalakInputMethodService : InputMethodService(),
     private lateinit var voiceController: VoiceInputController
 
     private var rootContainer: LinearLayout? = null
+    private var deckContainer: FrameLayout? = null
     private var aiToolbarView: AiToolbarView? = null
     private var keyboardView: ChalakKeyboardView? = null
     private var emojiPickerView: EmojiPickerView? = null
+    private var resizeOverlay: KeyboardResizeOverlay? = null
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var currentSettings: AppSettings = AppSettings()
+    private var liveResizeConfig: KeyboardLayoutConfig? = null
     private var keyboardMode: KeyboardMode = KeyboardMode.ALPHA
     private var shiftState: ShiftState = ShiftState.OFF
     private var actionMeta: ActionKeyMeta = KeyboardLayoutModel.resolveActionMeta(null)
@@ -108,6 +117,36 @@ class ChalakInputMethodService : InputMethodService(),
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
+            addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
+                if ((right - left) != (oldRight - oldLeft) && (right - left) > 0) {
+                    post {
+                        applyDeckGeometry(
+                            config = activeLayoutConfig(),
+                            palette = ImePalette.resolve(this@ChalakInputMethodService, effectiveSettings())
+                        )
+                    }
+                }
+            }
+        }
+
+        val deckHolder = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val deckColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val keyboardFrame = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
         }
 
         val toolbar = AiToolbarView(this, this)
@@ -122,15 +161,29 @@ class ChalakInputMethodService : InputMethodService(),
         ).apply {
             visibility = View.GONE
         }
+        val overlay = KeyboardResizeOverlay(this, this).apply {
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
 
-        root.addView(toolbar)
-        root.addView(keyboard)
-        root.addView(emoji)
+        keyboardFrame.addView(keyboard)
+        keyboardFrame.addView(emoji)
+        keyboardFrame.addView(overlay)
+
+        deckColumn.addView(toolbar)
+        deckColumn.addView(keyboardFrame)
+        deckHolder.addView(deckColumn)
+        root.addView(deckHolder)
 
         rootContainer = root
+        deckContainer = deckHolder
         aiToolbarView = toolbar
         keyboardView = keyboard
         emojiPickerView = emoji
+        resizeOverlay = overlay
 
         refreshUi()
         return root
@@ -138,13 +191,10 @@ class ChalakInputMethodService : InputMethodService(),
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        val palette = ImePalette.resolve(this, currentSettings)
-        window?.window?.navigationBarColor = palette.deckBackground
-        rootContainer?.setBackgroundColor(palette.deckBackground)
-
         activeAiJob?.cancel()
         voiceController.cancel()
         pendingPreview = null
+        liveResizeConfig = null
         lastAutoTranslatedOutput = null
         keyboardMode = KeyboardMode.ALPHA
         isProtectedInput = InputConnectionHelper.isProtectedField(info)
@@ -171,8 +221,7 @@ class ChalakInputMethodService : InputMethodService(),
         )
         if (keyboardMode == KeyboardMode.ALPHA && shiftState != ShiftState.CAPS_LOCK) {
             syncAutoCaps(currentInputEditorInfo)
-            val palette = ImePalette.resolve(this, currentSettings)
-            keyboardView?.updateState(keyboardMode, shiftState, currentSettings, palette, actionMeta)
+            refreshKeyboardView()
         }
         syncWordSuggestions()
     }
@@ -183,6 +232,7 @@ class ChalakInputMethodService : InputMethodService(),
         voiceController.cancel()
         mainHandler.removeCallbacks(autoDismissBannerRunnable)
         pendingPreview = null
+        liveResizeConfig = null
     }
 
     override fun onDestroy() {
@@ -209,7 +259,7 @@ class ChalakInputMethodService : InputMethodService(),
         if (keyboardMode == KeyboardMode.ALPHA && currentSettings.autoCapitalize) {
             syncAutoCaps(currentInputEditorInfo)
         }
-        keyboardView?.updateState(keyboardMode, shiftState, currentSettings, ImePalette.resolve(this, currentSettings), actionMeta)
+        refreshKeyboardView()
         syncWordSuggestions()
     }
 
@@ -218,7 +268,7 @@ class ChalakInputMethodService : InputMethodService(),
         lastAutoTranslatedOutput = null
         if (keyboardMode == KeyboardMode.ALPHA && currentSettings.autoCapitalize) {
             syncAutoCaps(currentInputEditorInfo)
-            keyboardView?.updateState(keyboardMode, shiftState, currentSettings, ImePalette.resolve(this, currentSettings), actionMeta)
+            refreshKeyboardView()
         }
         syncWordSuggestions()
     }
@@ -230,13 +280,13 @@ class ChalakInputMethodService : InputMethodService(),
             shiftState == ShiftState.OFF -> ShiftState.SINGLE
             else -> ShiftState.OFF
         }
-        keyboardView?.updateState(keyboardMode, shiftState, currentSettings, ImePalette.resolve(this, currentSettings), actionMeta)
+        refreshKeyboardView()
     }
 
     override fun onShiftLongPress() {
         if (keyboardMode != KeyboardMode.ALPHA) return
         shiftState = if (shiftState == ShiftState.CAPS_LOCK) ShiftState.OFF else ShiftState.CAPS_LOCK
-        keyboardView?.updateState(keyboardMode, shiftState, currentSettings, ImePalette.resolve(this, currentSettings), actionMeta)
+        refreshKeyboardView()
     }
 
     override fun onSpaceTap() {
@@ -246,7 +296,7 @@ class ChalakInputMethodService : InputMethodService(),
         lastAutoTranslatedOutput = null
         if (keyboardMode == KeyboardMode.ALPHA && currentSettings.autoCapitalize) {
             syncAutoCaps(currentInputEditorInfo)
-            keyboardView?.updateState(keyboardMode, shiftState, currentSettings, ImePalette.resolve(this, currentSettings), actionMeta)
+            refreshKeyboardView()
         }
         syncWordSuggestions()
     }
@@ -512,9 +562,80 @@ class ChalakInputMethodService : InputMethodService(),
         }
         if (keyboardMode == KeyboardMode.ALPHA && currentSettings.autoCapitalize) {
             syncAutoCaps(currentInputEditorInfo)
-            keyboardView?.updateState(keyboardMode, shiftState, currentSettings, ImePalette.resolve(this, currentSettings), actionMeta)
+            refreshKeyboardView()
         }
         syncWordSuggestions()
+    }
+
+    override fun onOpenResizeModeClick() {
+        if (keyboardMode == KeyboardMode.EMOJI) {
+            keyboardMode = KeyboardMode.ALPHA
+        }
+        val cfg = KeyboardLayoutConfig.fromSettings(currentSettings)
+        liveResizeConfig = cfg
+        panelState = AiPanelState.ResizeControls(cfg, fromDrag = false)
+        refreshUi()
+    }
+
+    override fun onResizePresetClick(config: KeyboardLayoutConfig) {
+        val clamped = config.clamped()
+        liveResizeConfig = clamped
+        panelState = AiPanelState.ResizeControls(clamped, fromDrag = false)
+        persistLayoutConfig(clamped)
+        refreshUi()
+    }
+
+    override fun onResizeResetClick() {
+        val defaults = KeyboardLayoutConfig()
+        liveResizeConfig = defaults
+        panelState = AiPanelState.ResizeControls(defaults, fromDrag = false)
+        persistLayoutConfig(defaults)
+        refreshUi()
+    }
+
+    override fun onResizeDoneClick() {
+        liveResizeConfig?.let { persistLayoutConfig(it) }
+        liveResizeConfig = null
+        panelState = defaultIdlePanelState()
+        refreshUi()
+    }
+
+    // --- KeyboardResizeOverlay.Listener ---
+
+    override fun onDragLayoutPreview(config: KeyboardLayoutConfig) {
+        liveResizeConfig = config
+        val eff = effectiveSettings()
+        val palette = ImePalette.resolve(this, eff)
+        panelState = AiPanelState.ResizeControls(config, fromDrag = true)
+        aiToolbarView?.renderState(
+            state = panelState,
+            settings = eff,
+            palette = palette,
+            canUndo = lastUndoSnapshot != null,
+            suggestions = emptyList()
+        )
+        applyDeckGeometry(config, palette)
+        refreshKeyboardView(palette)
+    }
+
+    override fun onDragLayoutCommit(config: KeyboardLayoutConfig) {
+        liveResizeConfig = config
+        persistLayoutConfig(config)
+        if (panelState is AiPanelState.ResizeControls) {
+            panelState = AiPanelState.ResizeControls(config, fromDrag = false)
+            refreshUi()
+        }
+    }
+
+    private fun persistLayoutConfig(config: KeyboardLayoutConfig) {
+        serviceScope.launch {
+            settingsRepository.setKeyboardDimensionsAndPosition(
+                heightPercent = config.heightPercent,
+                widthPercent = config.widthPercent,
+                horizontalPositionPercent = config.horizontalPositionPercent,
+                bottomOffsetDp = config.bottomOffsetDp
+            )
+        }
     }
 
     // --- VoiceInputController.Callback ---
@@ -847,32 +968,126 @@ class ChalakInputMethodService : InputMethodService(),
         aiToolbarView?.updateSuggestions(computeCurrentSuggestions())
     }
 
+    private fun effectiveSettings(): AppSettings {
+        val cfg = liveResizeConfig ?: return currentSettings
+        return currentSettings.copy(
+            keyboardHeight = KeyboardHeightOption.closestForPercent(cfg.heightPercent),
+            keyboardHeightPercent = cfg.heightPercent,
+            keyboardWidthPercent = cfg.widthPercent,
+            keyboardHorizontalPositionPercent = cfg.horizontalPositionPercent,
+            keyboardBottomOffsetDp = cfg.bottomOffsetDp
+        )
+    }
+
+    private fun activeLayoutConfig(): KeyboardLayoutConfig =
+        liveResizeConfig ?: KeyboardLayoutConfig.fromSettings(currentSettings)
+
+    private fun refreshKeyboardView(
+        palette: ImePalette = ImePalette.resolve(this, effectiveSettings())
+    ) {
+        keyboardView?.updateState(
+            mode = keyboardMode,
+            shiftState = shiftState,
+            settings = effectiveSettings(),
+            palette = palette,
+            actionMeta = actionMeta
+        )
+    }
+
+    private fun applyDeckGeometry(config: KeyboardLayoutConfig, palette: ImePalette) {
+        val root = rootContainer ?: return
+        val container = deckContainer ?: return
+        val density = resources.displayMetrics.density
+        val containerW = root.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        val screenH = resources.displayMetrics.heightPixels
+
+        val placement = KeyboardLayoutMath.computeDeckPlacement(
+            containerWidthPx = containerW,
+            maxScreenHeightPx = screenH,
+            density = density,
+            config = config
+        )
+        val inResize = panelState is AiPanelState.ResizeControls
+        val floatingLook = placement.isFloatingDeck || inResize
+
+        if (floatingLook) {
+            window?.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            root.setBackgroundColor(Color.TRANSPARENT)
+            window?.window?.navigationBarColor = palette.deckBackground
+            container.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 18f * density
+                setColor(palette.deckBackground)
+                setStroke(
+                    (1.5f * density).toInt().coerceAtLeast(1),
+                    if (inResize) palette.primary else palette.outlineVariant
+                )
+            }
+            container.clipToOutline = true
+        } else {
+            root.setBackgroundColor(palette.deckBackground)
+            window?.window?.setBackgroundDrawable(ColorDrawable(palette.deckBackground))
+            window?.window?.navigationBarColor = palette.deckBackground
+            container.background = null
+            container.clipToOutline = false
+        }
+
+        val lp = (container.layoutParams as? LinearLayout.LayoutParams)
+            ?: LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        val targetW = if (config.widthPercent >= AppSettings.MAX_WIDTH_PERCENT) {
+            ViewGroup.LayoutParams.MATCH_PARENT
+        } else {
+            placement.deckWidthPx
+        }
+        val targetLeft = if (config.widthPercent >= AppSettings.MAX_WIDTH_PERCENT) 0 else placement.leftMarginPx
+        val targetRight = if (config.widthPercent >= AppSettings.MAX_WIDTH_PERCENT) 0 else placement.rightMarginPx
+
+        if (lp.width != targetW ||
+            lp.leftMargin != targetLeft ||
+            lp.rightMargin != targetRight ||
+            lp.bottomMargin != placement.bottomOffsetPx
+        ) {
+            lp.width = targetW
+            lp.leftMargin = targetLeft
+            lp.rightMargin = targetRight
+            lp.bottomMargin = placement.bottomOffsetPx
+            container.layoutParams = lp
+        }
+    }
+
     private fun refreshUi() {
-        val palette = ImePalette.resolve(this, currentSettings)
-        window?.window?.navigationBarColor = palette.deckBackground
-        rootContainer?.setBackgroundColor(palette.deckBackground)
+        val effSettings = effectiveSettings()
+        val palette = ImePalette.resolve(this, effSettings)
+        val cfg = activeLayoutConfig()
+        applyDeckGeometry(cfg, palette)
 
         val effectivePanel = if (isProtectedInput && panelState is AiPanelState.MainToolbar) {
             AiPanelState.ProtectedField
         } else {
             panelState
         }
+        val inResize = effectivePanel is AiPanelState.ResizeControls
         aiToolbarView?.renderState(
             state = effectivePanel,
-            settings = currentSettings,
+            settings = effSettings,
             palette = palette,
             canUndo = lastUndoSnapshot != null,
-            suggestions = computeCurrentSuggestions()
+            suggestions = if (inResize) emptyList() else computeCurrentSuggestions()
         )
 
         val keyboard = keyboardView ?: return
         val emoji = emojiPickerView ?: return
+        val overlay = resizeOverlay
 
-        if (keyboardMode == KeyboardMode.EMOJI) {
+        if (keyboardMode == KeyboardMode.EMOJI && !inResize) {
             keyboard.visibility = View.GONE
             emoji.visibility = View.VISIBLE
+            overlay?.visibility = View.GONE
             emoji.updateState(
-                recent = currentSettings.recentEmojis,
+                recent = effSettings.recentEmojis,
                 palette = palette,
                 targetHeightPx = keyboard.currentKeyboardHeightPx()
             )
@@ -882,10 +1097,22 @@ class ChalakInputMethodService : InputMethodService(),
             keyboard.updateState(
                 mode = keyboardMode,
                 shiftState = shiftState,
-                settings = currentSettings,
+                settings = effSettings,
                 palette = palette,
                 actionMeta = actionMeta
             )
+            if (overlay != null) {
+                overlay.visibility = if (inResize) View.VISIBLE else View.GONE
+                if (inResize) {
+                    overlay.updateState(
+                        config = cfg,
+                        palette = palette,
+                        containerWidthProvider = {
+                            rootContainer?.width?.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+                        }
+                    )
+                }
+            }
         }
     }
 

@@ -57,10 +57,10 @@ class ChalakKeyboardView @JvmOverloads constructor(
     private val density = context.resources.displayMetrics.density
     private val keyCornerRadius = 8f * density
     private val keyGapX = 4.5f * density
-    private val keyGapY = 6f * density
+    private var keyGapY = 6f * density
     private val outerPadX = 5f * density
-    private val outerPadTop = 5f * density
-    private val outerPadBottom = 10f * density
+    private var outerPadTop = 5f * density
+    private var outerPadBottom = 10f * density
 
     private val previewPopup = KeyPreviewPopup(context)
     private val handler = Handler(Looper.getMainLooper())
@@ -175,6 +175,8 @@ class ChalakKeyboardView @JvmOverloads constructor(
         actionMeta: ActionKeyMeta
     ) {
         val heightChanged = this.settings.keyboardHeight != settings.keyboardHeight ||
+            this.settings.keyboardHeightPercent != settings.keyboardHeightPercent ||
+            this.settings.keyboardWidthPercent != settings.keyboardWidthPercent ||
             this.settings.showNumbersRow != settings.showNumbersRow ||
             this.mode != mode
         this.mode = mode
@@ -182,6 +184,16 @@ class ChalakKeyboardView @JvmOverloads constructor(
         this.settings = settings
         this.palette = palette
         this.actionMeta = actionMeta
+
+        val scale = heightScale()
+        val fontScale = (0.86f + 0.14f * scale).coerceIn(0.84f, 1.15f)
+        keyGapY = (6f * scale).coerceIn(4.5f, 8f) * density
+        outerPadTop = (5f * scale).coerceIn(4f, 8f) * density
+        outerPadBottom = (10f * scale).coerceIn(7f, 14f) * density
+        labelPaint.textSize = 18.5f * fontScale * density
+        numberLabelPaint.textSize = 13f * fontScale * density
+        smallLabelPaint.textSize = 13f * fontScale * density
+        spaceSubLabelPaint.textSize = 12f * fontScale * density
 
         previewPopup.setPalette(palette)
 
@@ -194,9 +206,17 @@ class ChalakKeyboardView @JvmOverloads constructor(
 
     fun currentKeyboardHeightPx(): Int = computeTotalHeightPx()
 
-    private fun numberRowHeightPx(): Float = 34f * density
+    private fun heightScale(): Float =
+        settings.keyboardHeightPercent.coerceIn(
+            AppSettings.MIN_HEIGHT_PERCENT,
+            AppSettings.MAX_HEIGHT_PERCENT
+        ) / 100f
 
-    private fun standardKeyHeightPx(): Float = (settings.keyboardHeight.keyHeightDp - 4).coerceAtLeast(38) * density
+    private fun numberRowHeightPx(): Float =
+        (34f * heightScale()).coerceIn(26f, 46f) * density
+
+    private fun standardKeyHeightPx(): Float =
+        (46f * heightScale()).coerceIn(34f, 64f) * density
 
     private fun computeTotalHeightPx(): Int {
         val hasCompactNumberRow = (mode == KeyboardMode.ALPHA && settings.showNumbersRow) ||

@@ -307,6 +307,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { settingsRepository.setKeyboardHeight(height) }
     }
 
+    fun setKeyboardDimensionsAndPosition(
+        heightPercent: Int,
+        widthPercent: Int,
+        horizontalPositionPercent: Int,
+        bottomOffsetDp: Int
+    ) {
+        viewModelScope.launch {
+            settingsRepository.setKeyboardDimensionsAndPosition(
+                heightPercent = heightPercent,
+                widthPercent = widthPercent,
+                horizontalPositionPercent = horizontalPositionPercent,
+                bottomOffsetDp = bottomOffsetDp
+            )
+        }
+    }
+
+    fun resetKeyboardLayout() {
+        viewModelScope.launch { settingsRepository.resetKeyboardLayout() }
+    }
+
     fun setAppearanceMode(mode: AppearanceMode) {
         viewModelScope.launch { settingsRepository.setAppearanceMode(mode) }
     }

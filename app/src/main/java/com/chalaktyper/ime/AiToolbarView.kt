@@ -56,6 +56,11 @@ sealed interface AiPanelState {
         val showRetryAction: Boolean = false,
         val showUndoAction: Boolean = false
     ) : AiPanelState
+
+    data class ResizeControls(
+        val config: KeyboardLayoutConfig,
+        val fromDrag: Boolean = false
+    ) : AiPanelState
 }
 
 enum class ToolbarTab {
@@ -64,6 +69,7 @@ enum class ToolbarTab {
     TONE,
     REPLY,
     TRANSLATE,
+    RESIZE,
     VOICE
 }
 
@@ -98,6 +104,10 @@ class AiToolbarView(
         fun onOpenSettingsClick()
         fun onDismissPanelClick()
         fun onSuggestionChosen(suggestion: WordSuggestion)
+        fun onOpenResizeModeClick()
+        fun onResizePresetClick(config: KeyboardLayoutConfig)
+        fun onResizeResetClick()
+        fun onResizeDoneClick()
     }
 
     private val density = context.resources.displayMetrics.density
@@ -110,6 +120,7 @@ class AiToolbarView(
     private var voiceTranscriptView: TextView? = null
     private var voiceMicBadge: View? = null
     private var suggestionStripContainer: LinearLayout? = null
+    private var resizeSummaryView: TextView? = null
 
     init {
         layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
@@ -141,6 +152,11 @@ class AiToolbarView(
             return
         }
 
+        if (prevState is AiPanelState.ResizeControls && state is AiPanelState.ResizeControls && state.fromDrag) {
+            resizeSummaryView?.text = formatResizeSummary(state.config)
+            return
+        }
+
         render()
     }
 
@@ -157,6 +173,7 @@ class AiToolbarView(
         voiceTranscriptView = null
         voiceMicBadge = null
         suggestionStripContainer = null
+        resizeSummaryView = null
 
         val deckRoot = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -188,6 +205,7 @@ class AiToolbarView(
             is AiPanelState.SmartReplies -> buildSmartRepliesCard(s)
             is AiPanelState.VoiceListening -> buildVoiceCard(s)
             is AiPanelState.StatusBanner -> buildStatusCard(s)
+            is AiPanelState.ResizeControls -> buildResizeControlsCard(s)
         }
 
         if (panelContent != null) {
@@ -218,7 +236,8 @@ class AiToolbarView(
 
         val shouldShow = currentSettings.wordSuggestionsEnabled &&
             currentSuggestions.isNotEmpty() &&
-            currentState !is AiPanelState.ProtectedField
+            currentState !is AiPanelState.ProtectedField &&
+            currentState !is AiPanelState.ResizeControls
         if (!shouldShow) {
             host.visibility = View.GONE
             return
@@ -291,6 +310,7 @@ class AiToolbarView(
             AiPanelState.TonePicker -> ToolbarTab.TONE
             is AiPanelState.SmartReplies -> ToolbarTab.REPLY
             AiPanelState.TranslateControls -> ToolbarTab.TRANSLATE
+            is AiPanelState.ResizeControls -> ToolbarTab.RESIZE
             is AiPanelState.VoiceListening -> ToolbarTab.VOICE
             else -> ToolbarTab.NONE
         }
@@ -370,6 +390,20 @@ class AiToolbarView(
                 ) { listener.onUndoClick() }
             )
         }
+
+        val resizeActive = activeTab == ToolbarTab.RESIZE
+        chipsRow.addView(
+            createCircleIconButton(
+                iconRes = R.drawable.ic_resize,
+                isActive = resizeActive,
+                tint = if (resizeActive) palette.onPrimary else palette.onSurfaceVariant,
+                bg = if (resizeActive) palette.primary else palette.surfaceHigh
+            ) {
+                if (resizeActive) listener.onResizeDoneClick() else listener.onOpenResizeModeClick()
+            }.apply {
+                (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(6)
+            }
+        )
 
         chipsRow.addView(
             createCircleIconButton(
@@ -739,6 +773,95 @@ class AiToolbarView(
         return card
     }
 
+    private fun buildResizeControlsCard(state: AiPanelState.ResizeControls): View {
+        val card = createGlassCardContainer(borderColor = palette.primary)
+        card.setPadding(dp(10), dp(8), dp(10), dp(10))
+
+        val header = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(8))
+        }
+        val icon = ImageView(context).apply {
+            setImageResource(R.drawable.ic_resize)
+            setColorFilter(palette.primary)
+            layoutParams = LinearLayout.LayoutParams(dp(16), dp(16)).apply { marginEnd = dp(6) }
+        }
+        val title = TextView(context).apply {
+            text = "Resize & Position"
+            setTextColor(palette.onSurface)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val summary = TextView(context).apply {
+            text = formatResizeSummary(state.config)
+            setTextColor(palette.primary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.MONOSPACE
+        }
+        resizeSummaryView = summary
+        header.addView(icon)
+        header.addView(title)
+        header.addView(summary)
+
+        val presetsScroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8)
+            }
+        }
+        val presetsRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val cfg = state.config
+        val leftSelected = cfg.widthPercent in 78..88 && cfg.horizontalPositionPercent <= 15
+        val rightSelected = cfg.widthPercent in 78..88 && cfg.horizontalPositionPercent >= 85
+        val fullSelected = cfg.widthPercent == AppSettings.MAX_WIDTH_PERCENT
+
+        presetsRow.addView(
+            createPillChip("◀ Left 82%", selected = leftSelected) {
+                listener.onResizePresetClick(
+                    cfg.copy(widthPercent = 82, horizontalPositionPercent = 0)
+                )
+            }
+        )
+        presetsRow.addView(
+            createPillChip("Full 100%", selected = fullSelected) {
+                listener.onResizePresetClick(
+                    cfg.copy(
+                        widthPercent = AppSettings.DEFAULT_WIDTH_PERCENT,
+                        horizontalPositionPercent = AppSettings.DEFAULT_HORIZONTAL_POS_PERCENT
+                    )
+                )
+            }
+        )
+        presetsRow.addView(
+            createPillChip("Right 82% ▶", selected = rightSelected) {
+                listener.onResizePresetClick(
+                    cfg.copy(widthPercent = 82, horizontalPositionPercent = 100)
+                )
+            }
+        )
+        presetsScroll.addView(presetsRow)
+
+        val footer = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+        }
+        footer.addView(createSecondaryButton("Reset") { listener.onResizeResetClick() })
+        footer.addView(createPrimaryButton("Done") { listener.onResizeDoneClick() })
+
+        card.addView(header)
+        card.addView(presetsScroll)
+        card.addView(footer)
+        return card
+    }
+
+    private fun formatResizeSummary(config: KeyboardLayoutConfig): String =
+        "W ${config.widthPercent}% · H ${config.heightPercent}% · ↑ ${config.bottomOffsetDp}dp"
+
     private fun buildProtectedFieldBanner(): View {
         val bar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -756,6 +879,14 @@ class AiToolbarView(
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             layoutParams = LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
         }
+        val resizeBtn = createCircleIconButton(
+            iconRes = R.drawable.ic_resize,
+            isActive = false,
+            tint = palette.onSurfaceVariant,
+            bg = palette.surfaceHigh
+        ) { listener.onOpenResizeModeClick() }.apply {
+            (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(6)
+        }
         val settingsBtn = createCircleIconButton(
             iconRes = R.drawable.ic_settings,
             isActive = false,
@@ -765,6 +896,7 @@ class AiToolbarView(
 
         bar.addView(lockIcon)
         bar.addView(label)
+        bar.addView(resizeBtn)
         bar.addView(settingsBtn)
         return bar
     }
