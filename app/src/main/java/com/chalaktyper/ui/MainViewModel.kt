@@ -5,6 +5,8 @@ import android.app.Application
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
 import androidx.core.content.ContextCompat
@@ -19,13 +21,16 @@ import com.chalaktyper.data.HapticStrength
 import com.chalaktyper.data.KeyboardHeightOption
 import com.chalaktyper.data.KeyboardThemeAccent
 import com.chalaktyper.data.ThinkingLevelOption
+import com.chalaktyper.dictionary.DictionaryStats
 import com.chalaktyper.ime.ChalakInputMethodService
 import com.chalaktyper.ime.ScreenContextAccessibilityService
 import com.chalaktyper.ime.ScreenContextStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class ImeSystemStatus(
     val isKeyboardEnabled: Boolean = false,
@@ -44,19 +49,30 @@ sealed interface ApiValidationState {
     data class Invalid(val message: String) : ApiValidationState
 }
 
+sealed interface GboardImportFeedback {
+    data object Idle : GboardImportFeedback
+    data object Importing : GboardImportFeedback
+    data class Done(val message: String, val isError: Boolean) : GboardImportFeedback
+}
+
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val container = (application as ChalakApplication).container
     private val settingsRepository = container.settingsRepository
     private val geminiService = container.geminiService
+    private val wordRepository = container.wordRepository
 
     val settings: StateFlow<AppSettings> = settingsRepository.settingsState
+    val dictionaryStats: StateFlow<DictionaryStats> = wordRepository.statsState
 
     private val _systemStatus = MutableStateFlow(ImeSystemStatus())
     val systemStatus: StateFlow<ImeSystemStatus> = _systemStatus.asStateFlow()
 
     private val _validationState = MutableStateFlow<ApiValidationState>(ApiValidationState.Idle)
     val validationState: StateFlow<ApiValidationState> = _validationState.asStateFlow()
+
+    private val _gboardImportFeedback = MutableStateFlow<GboardImportFeedback>(GboardImportFeedback.Idle)
+    val gboardImportFeedback: StateFlow<GboardImportFeedback> = _gboardImportFeedback.asStateFlow()
 
     init {
         refreshSystemStatus()
@@ -171,6 +187,90 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             ScreenContextStore.clear()
         }
         viewModelScope.launch { settingsRepository.setScreenContextEnabled(enabled) }
+    }
+
+    fun setWordSuggestionsEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setWordSuggestionsEnabled(enabled) }
+    }
+
+    fun setSyncSystemUserDictionary(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setSyncSystemUserDictionary(enabled)
+            if (enabled) {
+                wordRepository.refreshSystemDictionary(force = true)
+            }
+        }
+    }
+
+    fun setLearnTypingHistory(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setLearnTypingHistory(enabled) }
+    }
+
+    fun refreshSystemDictionaryNow() {
+        wordRepository.refreshSystemDictionary(force = true)
+    }
+
+    fun importGboardDictionary(uri: Uri) {
+        viewModelScope.launch {
+            _gboardImportFeedback.value = GboardImportFeedback.Importing
+            val context = getApplication<Application>()
+            val fileName = resolveDisplayName(context, uri)
+            val result = withContext(Dispatchers.IO) {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    wordRepository.importGboardDictionary(stream, fileName)
+                }
+            }
+            if (result == null) {
+                _gboardImportFeedback.value = GboardImportFeedback.Done(
+                    message = "Could not open the selected file.",
+                    isError = true
+                )
+            } else if (result.errorMessage != null) {
+                _gboardImportFeedback.value = GboardImportFeedback.Done(
+                    message = result.errorMessage,
+                    isError = true
+                )
+            } else {
+                val scPart = if (result.importedShortcuts > 0) {
+                    " (${result.importedShortcuts} shortcuts)"
+                } else {
+                    ""
+                }
+                val namePart = fileName?.let { " from $it" } ?: ""
+                _gboardImportFeedback.value = GboardImportFeedback.Done(
+                    message = "Imported ${result.importedWords} words$scPart$namePart",
+                    isError = false
+                )
+            }
+        }
+    }
+
+    fun clearLearnedWordHistory() {
+        viewModelScope.launch {
+            wordRepository.clearLearnedHistory()
+            _gboardImportFeedback.value = GboardImportFeedback.Done(
+                message = "Cleared on-device typing history.",
+                isError = false
+            )
+        }
+    }
+
+    fun clearGboardImportedDictionary() {
+        viewModelScope.launch {
+            wordRepository.clearGboardImport()
+            _gboardImportFeedback.value = GboardImportFeedback.Done(
+                message = "Cleared imported Gboard dictionary.",
+                isError = false
+            )
+        }
+    }
+
+    private fun resolveDisplayName(context: Context, uri: Uri): String? {
+        return runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }
+        }.getOrNull() ?: uri.lastPathSegment
     }
 
     fun saveCustomTone(id: String?, name: String, emoji: String, instruction: String) {

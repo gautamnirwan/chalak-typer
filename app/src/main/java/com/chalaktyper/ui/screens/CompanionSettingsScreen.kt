@@ -1,7 +1,10 @@
 package com.chalaktyper.ui.screens
 
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +28,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -70,8 +75,10 @@ import com.chalaktyper.data.KeyboardHeightOption
 import com.chalaktyper.data.KeyboardThemeAccent
 import com.chalaktyper.data.TargetLanguageOption
 import com.chalaktyper.data.ThinkingLevelOption
+import com.chalaktyper.dictionary.DictionaryStats
 import com.chalaktyper.ime.SupportedChatApps
 import com.chalaktyper.ui.ApiValidationState
+import com.chalaktyper.ui.GboardImportFeedback
 import com.chalaktyper.ui.ImeSystemStatus
 import com.chalaktyper.ui.components.GlassCard
 import com.chalaktyper.ui.theme.LocalExtendedColors
@@ -82,6 +89,8 @@ fun CompanionSettingsScreen(
     settings: AppSettings,
     systemStatus: ImeSystemStatus,
     validationState: ApiValidationState,
+    dictionaryStats: DictionaryStats,
+    gboardImportFeedback: GboardImportFeedback,
     onSaveAndValidateKey: (String) -> Unit,
     onSelectModel: (GeminiModelOption) -> Unit,
     onSelectThinkingLevel: (ThinkingLevelOption) -> Unit,
@@ -89,6 +98,13 @@ fun CompanionSettingsScreen(
     onTogglePreserveTone: (Boolean) -> Unit,
     onToggleAutoTranslate: (Boolean) -> Unit,
     onToggleScreenContext: (Boolean) -> Unit,
+    onToggleWordSuggestions: (Boolean) -> Unit,
+    onToggleSyncSystemDictionary: (Boolean) -> Unit,
+    onToggleLearnTypingHistory: (Boolean) -> Unit,
+    onImportGboardFile: (Uri) -> Unit,
+    onRefreshSystemDictionary: () -> Unit,
+    onClearLearnedHistory: () -> Unit,
+    onClearGboardImport: () -> Unit,
     onSelectHapticStrength: (HapticStrength) -> Unit,
     onToggleKeyPressSound: (Boolean) -> Unit,
     onToggleKeyPreview: (Boolean) -> Unit,
@@ -103,6 +119,13 @@ fun CompanionSettingsScreen(
     var apiKeyInput by remember { mutableStateOf(settings.geminiApiKey) }
     var showKeyPlaintext by remember { mutableStateOf(false) }
     var languageMenuExpanded by remember { mutableStateOf(false) }
+    val gboardFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            onImportGboardFile(uri)
+        }
+    }
 
     LaunchedEffect(settings.geminiApiKey) {
         if (apiKeyInput.isEmpty() && settings.geminiApiKey.isNotEmpty()) {
@@ -158,7 +181,7 @@ fun CompanionSettingsScreen(
                     onValueChange = { apiKeyInput = it },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    placeholder = { Text("AIzaSy...", color = ext.outlineMuted) },
+                    placeholder = { Text("AQ... or AIzaSy...", color = ext.outlineMuted) },
                     textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp),
                     leadingIcon = {
                         Icon(
@@ -378,6 +401,172 @@ fun CompanionSettingsScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+
+        // 2b. Word Suggestions & Gboard Dictionary Sync
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Word Suggestions & Dictionary Sync",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold
+                )
+                GlassCard {
+                    CheckboxSettingRow(
+                        title = "Predictive Word Strip",
+                        subtitle = "Show live word & next-word pills above keys",
+                        checked = settings.wordSuggestionsEnabled,
+                        onCheckedChange = onToggleWordSuggestions
+                    )
+
+                    SettingsDivider()
+
+                    CheckboxSettingRow(
+                        title = "Sync Android User Dictionary",
+                        subtitle = when {
+                            !settings.syncSystemUserDictionary -> "Disabled"
+                            !dictionaryStats.systemDictionaryAccessible ->
+                                "Syncs automatically once Chalak Typer is your active keyboard"
+                            else -> "Synced ${dictionaryStats.systemSyncedCount} system personal words"
+                        },
+                        checked = settings.syncSystemUserDictionary,
+                        onCheckedChange = onToggleSyncSystemDictionary
+                    )
+
+                    SettingsDivider()
+
+                    CheckboxSettingRow(
+                        title = "Learn On-Device Word History",
+                        subtitle = "${dictionaryStats.learnedWordCount} words · ${dictionaryStats.learnedPairCount} next-word pairs learned (ignores passwords & OTPs)",
+                        checked = settings.learnTypingHistory,
+                        onCheckedChange = onToggleLearnTypingHistory
+                    )
+
+                    SettingsDivider()
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MenuBook,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = "Import Gboard Dictionary",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = if (dictionaryStats.gboardImportedCount > 0) {
+                                        "${dictionaryStats.gboardImportedCount} imported words · ${dictionaryStats.gboardShortcutCount} shortcuts"
+                                    } else {
+                                        "Gboard → Settings → Dictionary → Personal dictionary → Export (.zip)"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Button(
+                            onClick = {
+                                gboardFileLauncher.launch(
+                                    arrayOf(
+                                        "application/zip",
+                                        "application/x-zip-compressed",
+                                        "text/plain",
+                                        "text/tab-separated-values",
+                                        "*/*"
+                                    )
+                                )
+                            },
+                            enabled = gboardImportFeedback !is GboardImportFeedback.Importing,
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            )
+                        ) {
+                            if (gboardImportFeedback is GboardImportFeedback.Importing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.UploadFile,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(text = "Import", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+
+                    if (gboardImportFeedback is GboardImportFeedback.Done) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = gboardImportFeedback.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (gboardImportFeedback.isError) MaterialTheme.colorScheme.error else ext.success
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onRefreshSystemDictionary,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Text(text = "Sync System Dict", fontSize = 11.5.sp)
+                        }
+                        if (dictionaryStats.learnedWordCount > 0) {
+                            OutlinedButton(
+                                onClick = onClearLearnedHistory,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
+                                Text(text = "Clear History", fontSize = 11.5.sp)
+                            }
+                        }
+                        if (dictionaryStats.gboardImportedCount > 0) {
+                            OutlinedButton(
+                                onClick = onClearGboardImport,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
+                                Text(text = "Clear Gboard Import", fontSize = 11.5.sp)
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Android blocks external apps from reading Gboard's private auto-learned cache, so Chalak Typer combines Android's User Dictionary, Gboard .zip exports, and your private on-device typing history.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }

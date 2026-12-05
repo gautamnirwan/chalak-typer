@@ -21,6 +21,11 @@ data class UndoSnapshot(
     val replacementText: String
 )
 
+data class TypingPrefixContext(
+    val currentPrefix: String,
+    val previousWord: String?
+)
+
 object InputConnectionHelper {
 
     private const val MAX_BEFORE_CHARS = 2500
@@ -229,4 +234,112 @@ object InputConnectionHelper {
             }
         }
     }
+
+    fun captureTypingPrefixAndPrevWord(ic: InputConnection?): TypingPrefixContext {
+        if (ic == null) return TypingPrefixContext("", null)
+        val selected = ic.getSelectedText(0)
+        if (!selected.isNullOrEmpty()) return TypingPrefixContext("", null)
+        val before = ic.getTextBeforeCursor(96, 0)?.toString().orEmpty()
+        val after = ic.getTextAfterCursor(16, 0)?.toString().orEmpty()
+        return extractTypingPrefixAndPrevWord(before, after)
+    }
+
+    fun extractTypingPrefixAndPrevWord(
+        beforeCursor: String,
+        afterCursor: String = ""
+    ): TypingPrefixContext {
+        if (afterCursor.firstOrNull()?.let { isWordBodyChar(it) } == true) {
+            return TypingPrefixContext(currentPrefix = "", previousWord = null)
+        }
+
+        var idx = beforeCursor.length
+        while (idx > 0 && isWordBodyChar(beforeCursor[idx - 1])) {
+            idx--
+        }
+        val currentPrefix = beforeCursor.substring(idx)
+
+        // If typing mid-word, look left of currentPrefix; if immediately after space, look left of space
+        var wsEnd = idx
+        while (wsEnd > 0 && (beforeCursor[wsEnd - 1] == ' ' || beforeCursor[wsEnd - 1] == '\t')) {
+            wsEnd--
+        }
+
+        val previousWord = if (wsEnd < idx || currentPrefix.isEmpty()) {
+            extractPreviousWordEndingAt(beforeCursor, wsEnd)
+        } else {
+            // Current prefix wasn't preceded by horizontal space (e.g. preceded by newline or start)
+            null
+        }
+
+        return TypingPrefixContext(
+            currentPrefix = currentPrefix,
+            previousWord = previousWord
+        )
+    }
+
+    fun extractCompletedWordBeforeSeparator(beforeCursor: String): Pair<String, String?>? {
+        if (beforeCursor.isEmpty()) return null
+        val end = beforeCursor.length
+        var start = end
+        while (start > 0 && isWordBodyChar(beforeCursor[start - 1])) {
+            start--
+        }
+        if (start == end) return null
+        val completed = beforeCursor.substring(start, end)
+
+        var wsIdx = start
+        while (wsIdx > 0 && (beforeCursor[wsIdx - 1] == ' ' || beforeCursor[wsIdx - 1] == '\t')) {
+            wsIdx--
+        }
+        val prevWord = if (wsIdx < start) extractPreviousWordEndingAt(beforeCursor, wsIdx) else null
+        return completed to prevWord
+    }
+
+    fun replacePrefixWithSuggestion(
+        ic: InputConnection?,
+        prefixLength: Int,
+        replacement: String,
+        appendSpace: Boolean = true
+    ) {
+        if (ic == null || replacement.isEmpty()) return
+        val after = ic.getTextAfterCursor(4, 0)?.toString().orEmpty()
+        val textToCommit = if (appendSpace && after.firstOrNull() != ' ') {
+            "$replacement "
+        } else {
+            replacement
+        }
+        ic.beginBatchEdit()
+        try {
+            if (prefixLength > 0) {
+                ic.deleteSurroundingText(prefixLength, 0)
+            }
+            ic.commitText(textToCommit, 1)
+        } finally {
+            ic.endBatchEdit()
+        }
+    }
+
+    private fun extractPreviousWordEndingAt(text: String, endExclusive: Int): String? {
+        if (endExclusive <= 0) return null
+        var idx = endExclusive
+        // Do not suggest bigram across sentence terminators or newlines
+        val trailingChar = text[idx - 1]
+        if (trailingChar == '\n' || trailingChar == '\r' ||
+            trailingChar == '.' || trailingChar == '!' || trailingChar == '?'
+        ) {
+            return null
+        }
+        // Step past mild separators like commas/colons attached to the previous word
+        while (idx > 0 && (text[idx - 1] == ',' || text[idx - 1] == ';' || text[idx - 1] == ':')) {
+            idx--
+        }
+        val wordEnd = idx
+        while (idx > 0 && isWordBodyChar(text[idx - 1])) {
+            idx--
+        }
+        return if (idx < wordEnd) text.substring(idx, wordEnd) else null
+    }
+
+    private fun isWordBodyChar(ch: Char): Boolean =
+        ch.isLetterOrDigit() || ch == '\''
 }

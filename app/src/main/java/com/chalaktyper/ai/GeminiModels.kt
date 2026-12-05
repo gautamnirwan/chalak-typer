@@ -2,6 +2,7 @@ package com.chalaktyper.ai
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
 @Serializable
@@ -66,7 +67,7 @@ data class GoogleApiErrorEnvelope(
 
 @Serializable
 data class GoogleApiErrorBody(
-    val code: Int? = null,
+    val code: JsonElement? = null,
     val message: String? = null,
     val status: String? = null
 )

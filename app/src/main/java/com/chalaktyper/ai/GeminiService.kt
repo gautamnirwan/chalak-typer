@@ -6,6 +6,7 @@ import com.chalaktyper.data.GeminiModelOption
 import com.chalaktyper.data.ThinkingLevelOption
 import com.chalaktyper.ime.ChatScreenContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -25,7 +26,8 @@ import kotlin.coroutines.resume
 
 class GeminiService(
     private val baseUrl: String = DEFAULT_BASE_URL,
-    private val httpClient: OkHttpClient = defaultOkHttpClient()
+    private val httpClient: OkHttpClient = defaultOkHttpClient(),
+    private val retryDelayMs: (Int) -> Long = { attempt -> if (attempt == 0) 600L else 1400L }
 ) {
     @OptIn(ExperimentalSerializationApi::class)
     private val json = Json {
@@ -238,27 +240,48 @@ class GeminiService(
             .build()
 
         val startNanos = System.nanoTime()
-        try {
-            val response = httpClient.newCall(request).await()
-            val latencyMs = (System.nanoTime() - startNanos) / 1_000_000L
-            response.use { resp ->
-                val rawBody = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) {
-                    return@withContext mapHttpError(resp.code, rawBody)
+        var lastFailure: GeminiResult.Failure? = null
+
+        for (attempt in 0..MAX_TRANSIENT_RETRIES) {
+            try {
+                val response = httpClient.newCall(request).await()
+                val latencyMs = (System.nanoTime() - startNanos) / 1_000_000L
+                val result = response.use { resp ->
+                    val rawBody = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        mapHttpError(resp.code, rawBody)
+                    } else {
+                        parseInteractionSuccess(rawBody, latencyMs, model.modelId)
+                    }
                 }
-                return@withContext parseInteractionSuccess(rawBody, latencyMs, model.modelId)
+                if (result is GeminiResult.Failure &&
+                    result.httpCode in TRANSIENT_RETRY_CODES &&
+                    attempt < MAX_TRANSIENT_RETRIES
+                ) {
+                    lastFailure = result
+                    val waitMs = retryDelayMs(attempt).coerceAtLeast(0L)
+                    if (waitMs > 0L) delay(waitMs)
+                    continue
+                }
+                return@withContext result
+            } catch (e: SocketTimeoutException) {
+                lastFailure = GeminiResult.Failure(
+                    GeminiErrorType.TIMEOUT,
+                    "Gemini request timed out. Please try again."
+                )
+                return@withContext lastFailure
+            } catch (e: IOException) {
+                return@withContext GeminiResult.Failure(
+                    GeminiErrorType.NETWORK_ERROR,
+                    "Network error: ${e.message ?: "Check internet connection."}"
+                )
             }
-        } catch (e: SocketTimeoutException) {
-            GeminiResult.Failure(
-                GeminiErrorType.TIMEOUT,
-                "Gemini request timed out. Please try again."
-            )
-        } catch (e: IOException) {
-            GeminiResult.Failure(
-                GeminiErrorType.NETWORK_ERROR,
-                "Network error: ${e.message ?: "Check internet connection."}"
-            )
         }
+
+        return@withContext lastFailure ?: GeminiResult.Failure(
+            GeminiErrorType.API_ERROR,
+            "Gemini servers temporarily overloaded (HTTP 503). Please try again."
+        )
     }
 
     internal fun parseInteractionSuccess(
@@ -345,6 +368,13 @@ class GeminiService(
                 message = apiMessage ?: "Gemini rate limit reached. Wait a moment and retry.",
                 httpCode = code
             )
+            503 -> GeminiResult.Failure(
+                type = GeminiErrorType.API_ERROR,
+                message = apiMessage?.let {
+                    "$it (HTTP 503 — Gemini servers busy, try again or switch model)"
+                } ?: "Gemini servers temporarily overloaded (HTTP 503). Retry or try Gemini 4 Hydrogen / 3.5 Flash-Lite.",
+                httpCode = code
+            )
             else -> GeminiResult.Failure(
                 type = GeminiErrorType.API_ERROR,
                 message = apiMessage ?: "Gemini service error (HTTP $code).",
@@ -375,6 +405,8 @@ class GeminiService(
     companion object {
         const val DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com"
         const val API_REVISION = "2026-05-20"
+        private const val MAX_TRANSIENT_RETRIES = 2
+        private val TRANSIENT_RETRY_CODES = setOf(500, 502, 503, 504)
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
         fun defaultOkHttpClient(): OkHttpClient = OkHttpClient.Builder()

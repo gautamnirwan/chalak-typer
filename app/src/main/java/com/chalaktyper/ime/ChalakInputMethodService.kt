@@ -18,6 +18,8 @@ import com.chalaktyper.ai.GeminiService
 import com.chalaktyper.data.AppSettings
 import com.chalaktyper.data.CustomTonePrompt
 import com.chalaktyper.data.SettingsRepository
+import com.chalaktyper.dictionary.WordRepository
+import com.chalaktyper.dictionary.WordSuggestion
 import com.chalaktyper.ui.MainActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +52,7 @@ class ChalakInputMethodService : InputMethodService(),
 
     private lateinit var settingsRepository: SettingsRepository
     private lateinit var geminiService: GeminiService
+    private lateinit var wordRepository: WordRepository
     private lateinit var voiceController: VoiceInputController
 
     private var rootContainer: LinearLayout? = null
@@ -85,6 +88,7 @@ class ChalakInputMethodService : InputMethodService(),
         val container = (applicationContext as ChalakApplication).container
         settingsRepository = container.settingsRepository
         geminiService = container.geminiService
+        wordRepository = container.wordRepository
         voiceController = VoiceInputController(this, this)
         currentSettings = settingsRepository.settingsState.value
 
@@ -148,6 +152,9 @@ class ChalakInputMethodService : InputMethodService(),
         panelState = defaultIdlePanelState()
 
         syncAutoCaps(info)
+        if (currentSettings.syncSystemUserDictionary && !isProtectedInput) {
+            wordRepository.refreshSystemDictionary()
+        }
         refreshUi()
     }
 
@@ -167,6 +174,7 @@ class ChalakInputMethodService : InputMethodService(),
             val palette = ImePalette.resolve(this, currentSettings)
             keyboardView?.updateState(keyboardMode, shiftState, currentSettings, palette, actionMeta)
         }
+        syncWordSuggestions()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -189,6 +197,9 @@ class ChalakInputMethodService : InputMethodService(),
 
     override fun onCharacterKey(text: String) {
         val ic = currentInputConnection ?: return
+        if (text.length == 1 && text[0] in WORD_BOUNDARY_PUNCTUATION) {
+            learnTrailingWordBeforeSeparator(ic)
+        }
         ic.commitText(text, 1)
         lastAutoTranslatedOutput = null
 
@@ -199,6 +210,7 @@ class ChalakInputMethodService : InputMethodService(),
             syncAutoCaps(currentInputEditorInfo)
         }
         keyboardView?.updateState(keyboardMode, shiftState, currentSettings, ImePalette.resolve(this, currentSettings), actionMeta)
+        syncWordSuggestions()
     }
 
     override fun onBackspace(deleteWord: Boolean) {
@@ -208,6 +220,7 @@ class ChalakInputMethodService : InputMethodService(),
             syncAutoCaps(currentInputEditorInfo)
             keyboardView?.updateState(keyboardMode, shiftState, currentSettings, ImePalette.resolve(this, currentSettings), actionMeta)
         }
+        syncWordSuggestions()
     }
 
     override fun onShiftTap(isDoubleTap: Boolean) {
@@ -228,12 +241,14 @@ class ChalakInputMethodService : InputMethodService(),
 
     override fun onSpaceTap() {
         val ic = currentInputConnection ?: return
+        learnTrailingWordBeforeSeparator(ic)
         ic.commitText(" ", 1)
         lastAutoTranslatedOutput = null
         if (keyboardMode == KeyboardMode.ALPHA && currentSettings.autoCapitalize) {
             syncAutoCaps(currentInputEditorInfo)
             keyboardView?.updateState(keyboardMode, shiftState, currentSettings, ImePalette.resolve(this, currentSettings), actionMeta)
         }
+        syncWordSuggestions()
     }
 
     override fun onCursorSlide(deltaSteps: Int) {
@@ -473,6 +488,33 @@ class ChalakInputMethodService : InputMethodService(),
         pendingPreview = null
         panelState = defaultIdlePanelState()
         refreshUi()
+    }
+
+    override fun onSuggestionChosen(suggestion: WordSuggestion) {
+        val ic = currentInputConnection ?: return
+        val ctx = InputConnectionHelper.captureTypingPrefixAndPrevWord(ic)
+        InputConnectionHelper.replacePrefixWithSuggestion(
+            ic = ic,
+            prefixLength = ctx.currentPrefix.length,
+            replacement = suggestion.insertWord,
+            appendSpace = true
+        )
+        if (!isProtectedInput && !suggestion.insertWord.contains(' ')) {
+            wordRepository.recordCommittedWord(
+                word = suggestion.insertWord,
+                previousWord = ctx.previousWord,
+                enabled = currentSettings.learnTypingHistory
+            )
+        }
+        lastAutoTranslatedOutput = null
+        if (keyboardMode == KeyboardMode.ALPHA && shiftState == ShiftState.SINGLE) {
+            shiftState = ShiftState.OFF
+        }
+        if (keyboardMode == KeyboardMode.ALPHA && currentSettings.autoCapitalize) {
+            syncAutoCaps(currentInputEditorInfo)
+            keyboardView?.updateState(keyboardMode, shiftState, currentSettings, ImePalette.resolve(this, currentSettings), actionMeta)
+        }
+        syncWordSuggestions()
     }
 
     // --- VoiceInputController.Callback ---
@@ -739,6 +781,7 @@ class ChalakInputMethodService : InputMethodService(),
 
     private fun performEditorOrEnterAction() {
         val ic = currentInputConnection ?: return
+        learnTrailingWordBeforeSeparator(ic)
         if (actionMeta.imeAction != EditorInfo.IME_ACTION_NONE) {
             val handled = ic.performEditorAction(actionMeta.imeAction)
             if (!handled) {
@@ -770,6 +813,40 @@ class ChalakInputMethodService : InputMethodService(),
         return if (isProtectedInput) AiPanelState.ProtectedField else AiPanelState.MainToolbar
     }
 
+    private fun learnTrailingWordBeforeSeparator(ic: android.view.inputmethod.InputConnection) {
+        if (isProtectedInput || !currentSettings.learnTypingHistory) return
+        val before = ic.getTextBeforeCursor(96, 0)?.toString().orEmpty()
+        val pair = InputConnectionHelper.extractCompletedWordBeforeSeparator(before) ?: return
+        wordRepository.recordCommittedWord(
+            word = pair.first,
+            previousWord = pair.second,
+            enabled = currentSettings.learnTypingHistory
+        )
+    }
+
+    private fun computeCurrentSuggestions(): List<WordSuggestion> {
+        if (!currentSettings.wordSuggestionsEnabled ||
+            isProtectedInput ||
+            keyboardMode == KeyboardMode.EMOJI
+        ) {
+            return emptyList()
+        }
+        val prefixCtx = InputConnectionHelper.captureTypingPrefixAndPrevWord(currentInputConnection)
+        if (prefixCtx.currentPrefix.isEmpty() && prefixCtx.previousWord == null) {
+            return emptyList()
+        }
+        return wordRepository.getSuggestions(
+            prefix = prefixCtx.currentPrefix,
+            previousWord = prefixCtx.previousWord,
+            settings = currentSettings,
+            maxResults = 3
+        )
+    }
+
+    private fun syncWordSuggestions() {
+        aiToolbarView?.updateSuggestions(computeCurrentSuggestions())
+    }
+
     private fun refreshUi() {
         val palette = ImePalette.resolve(this, currentSettings)
         window?.window?.navigationBarColor = palette.deckBackground
@@ -784,7 +861,8 @@ class ChalakInputMethodService : InputMethodService(),
             state = effectivePanel,
             settings = currentSettings,
             palette = palette,
-            canUndo = lastUndoSnapshot != null
+            canUndo = lastUndoSnapshot != null,
+            suggestions = computeCurrentSuggestions()
         )
 
         val keyboard = keyboardView ?: return
@@ -809,5 +887,9 @@ class ChalakInputMethodService : InputMethodService(),
                 actionMeta = actionMeta
             )
         }
+    }
+
+    companion object {
+        private val WORD_BOUNDARY_PUNCTUATION = setOf('.', ',', '!', '?', ';', ':', ')')
     }
 }

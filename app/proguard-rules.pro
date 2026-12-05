@@ -15,6 +15,10 @@
 -keepclassmembers class com.chalaktyper.data.** {
     *** Companion;
 }
+-keep,includedescriptorclasses class com.chalaktyper.dictionary.**$$serializer { *; }
+-keepclassmembers class com.chalaktyper.dictionary.** {
+    *** Companion;
+}
 
 # Keep Android entry points and ViewModel
 -keep public class com.chalaktyper.ChalakApplication {

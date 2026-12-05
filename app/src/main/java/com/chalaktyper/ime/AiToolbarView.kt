@@ -23,6 +23,7 @@ import com.chalaktyper.ai.SmartReplySet
 import com.chalaktyper.data.AppSettings
 import com.chalaktyper.data.CustomTonePrompt
 import com.chalaktyper.data.TargetLanguageOption
+import com.chalaktyper.dictionary.WordSuggestion
 
 sealed interface AiPanelState {
     data object MainToolbar : AiPanelState
@@ -96,6 +97,7 @@ class AiToolbarView(
         fun onRetryLastActionClick()
         fun onOpenSettingsClick()
         fun onDismissPanelClick()
+        fun onSuggestionChosen(suggestion: WordSuggestion)
     }
 
     private val density = context.resources.displayMetrics.density
@@ -103,9 +105,11 @@ class AiToolbarView(
     private var currentSettings: AppSettings = AppSettings()
     private var palette: ImePalette = ImePalette.resolve(context, currentSettings)
     private var canUndo: Boolean = false
+    private var currentSuggestions: List<WordSuggestion> = emptyList()
 
     private var voiceTranscriptView: TextView? = null
     private var voiceMicBadge: View? = null
+    private var suggestionStripContainer: LinearLayout? = null
 
     init {
         layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
@@ -116,13 +120,15 @@ class AiToolbarView(
         state: AiPanelState,
         settings: AppSettings,
         palette: ImePalette,
-        canUndo: Boolean
+        canUndo: Boolean,
+        suggestions: List<WordSuggestion> = currentSuggestions
     ) {
         val prevState = currentState
         this.currentState = state
         this.currentSettings = settings
         this.palette = palette
         this.canUndo = canUndo
+        this.currentSuggestions = suggestions
 
         if (prevState is AiPanelState.VoiceListening && state is AiPanelState.VoiceListening) {
             voiceTranscriptView?.text = state.partialText.ifBlank {
@@ -131,16 +137,26 @@ class AiToolbarView(
             val scale = (1f + ((state.rmsdB.coerceIn(0f, 10f)) / 25f)).coerceIn(1f, 1.35f)
             voiceMicBadge?.scaleX = scale
             voiceMicBadge?.scaleY = scale
+            populateSuggestionStrip()
             return
         }
 
         render()
     }
 
+    fun updateSuggestions(suggestions: List<WordSuggestion>) {
+        if (this.currentSuggestions == suggestions && suggestionStripContainer != null) {
+            return
+        }
+        this.currentSuggestions = suggestions
+        populateSuggestionStrip()
+    }
+
     private fun render() {
         removeAllViews()
         voiceTranscriptView = null
         voiceMicBadge = null
+        suggestionStripContainer = null
 
         val deckRoot = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -184,9 +200,89 @@ class AiToolbarView(
 
         if (currentState !is AiPanelState.ProtectedField) {
             deckRoot.addView(buildTopAiToolbar())
+            val stripHost = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                visibility = View.GONE
+            }
+            suggestionStripContainer = stripHost
+            deckRoot.addView(stripHost, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            populateSuggestionStrip()
         }
 
         addView(deckRoot, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+    }
+
+    private fun populateSuggestionStrip() {
+        val host = suggestionStripContainer ?: return
+        host.removeAllViews()
+
+        val shouldShow = currentSettings.wordSuggestionsEnabled &&
+            currentSuggestions.isNotEmpty() &&
+            currentState !is AiPanelState.ProtectedField
+        if (!shouldShow) {
+            host.visibility = View.GONE
+            return
+        }
+
+        host.visibility = View.VISIBLE
+        host.addView(
+            View(context).apply { setBackgroundColor(palette.outlineVariant) },
+            LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(1).coerceAtLeast(1))
+        )
+
+        val rowScroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            isFillViewport = true
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+        }
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(4), dp(8), dp(5))
+        }
+
+        currentSuggestions.forEachIndexed { index, suggestion ->
+            val labelText = if (suggestion.isShortcutMatch) {
+                "⚡ ${suggestion.displayWord}"
+            } else {
+                suggestion.displayWord
+            }
+            val isLead = index == 0 && (suggestion.isShortcutMatch || currentSuggestions.size > 1)
+            val pill = TextView(context).apply {
+                text = labelText
+                gravity = Gravity.CENTER
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setTextColor(if (isLead) palette.onSurface else palette.onSurfaceVariant)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                typeface = if (isLead) {
+                    Typeface.create("sans-serif-medium", Typeface.BOLD)
+                } else {
+                    Typeface.DEFAULT
+                }
+                setPadding(dp(10), dp(4), dp(10), dp(4))
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(12).toFloat()
+                    setColor(if (isLead) palette.surfaceHighest else palette.surfaceHigh)
+                    setStroke(dp(1), if (isLead) palette.primary else palette.outlineVariant)
+                }
+                val lp = if (suggestion.displayWord.length <= 16) {
+                    LinearLayout.LayoutParams(0, dp(30), 1f)
+                } else {
+                    LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(30))
+                }
+                if (index < currentSuggestions.lastIndex) {
+                    lp.marginEnd = dp(6)
+                }
+                layoutParams = lp
+                setOnClickListener { listener.onSuggestionChosen(suggestion) }
+            }
+            row.addView(pill)
+        }
+
+        rowScroll.addView(row)
+        host.addView(rowScroll)
     }
 
     private fun buildTopAiToolbar(): View {

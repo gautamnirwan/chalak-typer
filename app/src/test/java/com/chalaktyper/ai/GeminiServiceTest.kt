@@ -24,7 +24,10 @@ class GeminiServiceTest {
     fun setup() {
         server = MockWebServer()
         server.start()
-        service = GeminiService(baseUrl = server.url("/").toString())
+        service = GeminiService(
+            baseUrl = server.url("/").toString(),
+            retryDelayMs = { 0L }
+        )
     }
 
     @After
@@ -200,5 +203,64 @@ class GeminiServiceTest {
         val recordedBody = server.takeRequest().body.readUtf8()
         assertTrue(recordedBody.contains("WhatsApp"))
         assertTrue(recordedBody.contains("Can you meet at 1 PM?"))
+    }
+
+    @Test
+    fun `503 service unavailable retries and succeeds on recovery`() = runTest {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(503)
+                .setBody("""{"error":{"code":"service_unavailable","message":"The model is overloaded."}}""")
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(
+                    """
+                    {
+                      "id": "int_retry_ok",
+                      "status": "completed",
+                      "steps": [
+                        {
+                          "type": "model_output",
+                          "content": [{"type": "text", "text": "OK"}]
+                        }
+                      ]
+                    }
+                    """.trimIndent()
+                )
+        )
+
+        val result = service.validateApiKey(
+            apiKey = "AQ.test-key",
+            model = GeminiModelOption.GEMINI_3_8_FLASH,
+            thinkingLevel = ThinkingLevelOption.LOW
+        )
+        assertTrue(result is GeminiResult.Success)
+        assertEquals("OK", (result as GeminiResult.Success).data)
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun `503 error parses string Interactions API error code and preserves Google message`() = runTest {
+        repeat(3) {
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(503)
+                    .setBody("""{"error":{"code":"service_unavailable","message":"High demand on gemini-3.8-flash."}}""")
+            )
+        }
+
+        val result = service.validateApiKey(
+            apiKey = "AQ.test-key",
+            model = GeminiModelOption.GEMINI_3_8_FLASH,
+            thinkingLevel = ThinkingLevelOption.LOW
+        )
+        assertTrue(result is GeminiResult.Failure)
+        val failure = result as GeminiResult.Failure
+        assertEquals(503, failure.httpCode)
+        assertTrue(failure.message.contains("High demand on gemini-3.8-flash."))
+        assertTrue(failure.message.contains("HTTP 503"))
+        assertEquals(3, server.requestCount)
     }
 }

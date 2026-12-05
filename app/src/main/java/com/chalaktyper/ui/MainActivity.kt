@@ -61,6 +61,8 @@ private fun ChalakCompanionApp(viewModel: MainViewModel) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val systemStatus by viewModel.systemStatus.collectAsStateWithLifecycle()
     val validationState by viewModel.validationState.collectAsStateWithLifecycle()
+    val dictionaryStats by viewModel.dictionaryStats.collectAsStateWithLifecycle()
+    val gboardImportFeedback by viewModel.gboardImportFeedback.collectAsStateWithLifecycle()
     val ext = LocalExtendedColors.current
 
     // Sync system bars with current Light / Dark theme
@@ -153,6 +155,8 @@ private fun ChalakCompanionApp(viewModel: MainViewModel) {
                         settings = settings,
                         systemStatus = systemStatus,
                         validationState = validationState,
+                        dictionaryStats = dictionaryStats,
+                        gboardImportFeedback = gboardImportFeedback,
                         onSaveAndValidateKey = viewModel::saveAndValidateApiKey,
                         onSelectModel = viewModel::setSelectedModel,
                         onSelectThinkingLevel = viewModel::setThinkingLevel,
@@ -160,6 +164,13 @@ private fun ChalakCompanionApp(viewModel: MainViewModel) {
                         onTogglePreserveTone = viewModel::setPreserveToneOnTranslate,
                         onToggleAutoTranslate = viewModel::setAutoTranslateMode,
                         onToggleScreenContext = viewModel::setScreenContextEnabled,
+                        onToggleWordSuggestions = viewModel::setWordSuggestionsEnabled,
+                        onToggleSyncSystemDictionary = viewModel::setSyncSystemUserDictionary,
+                        onToggleLearnTypingHistory = viewModel::setLearnTypingHistory,
+                        onImportGboardFile = viewModel::importGboardDictionary,
+                        onRefreshSystemDictionary = viewModel::refreshSystemDictionaryNow,
+                        onClearLearnedHistory = viewModel::clearLearnedWordHistory,
+                        onClearGboardImport = viewModel::clearGboardImportedDictionary,
                         onSelectHapticStrength = viewModel::setHapticStrength,
                         onToggleKeyPressSound = viewModel::setKeyPressSound,
                         onToggleKeyPreview = viewModel::setKeyPreviewPopup,

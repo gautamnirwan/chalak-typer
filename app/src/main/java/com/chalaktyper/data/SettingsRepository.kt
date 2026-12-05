@@ -39,6 +39,9 @@ class SettingsRepository(private val context: Context) {
         val AUTO_TRANSLATE_MODE = booleanPreferencesKey("auto_translate_mode")
         val PRESERVE_TONE_TRANSLATE = booleanPreferencesKey("preserve_tone_translate")
         val SCREEN_CONTEXT_ENABLED = booleanPreferencesKey("screen_context_enabled")
+        val WORD_SUGGESTIONS_ENABLED = booleanPreferencesKey("word_suggestions_enabled")
+        val SYNC_SYSTEM_USER_DICTIONARY = booleanPreferencesKey("sync_system_user_dictionary")
+        val LEARN_TYPING_HISTORY = booleanPreferencesKey("learn_typing_history")
         val CUSTOM_TONES_JSON = stringPreferencesKey("custom_tones_json")
         val SHOW_NUMBERS_ROW = booleanPreferencesKey("show_numbers_row")
         val AUTO_CAPITALIZE = booleanPreferencesKey("auto_capitalize")
@@ -97,6 +100,9 @@ class SettingsRepository(private val context: Context) {
             autoTranslateMode = prefs[Keys.AUTO_TRANSLATE_MODE] ?: false,
             preserveToneOnTranslate = prefs[Keys.PRESERVE_TONE_TRANSLATE] ?: true,
             screenContextEnabled = prefs[Keys.SCREEN_CONTEXT_ENABLED] ?: true,
+            wordSuggestionsEnabled = prefs[Keys.WORD_SUGGESTIONS_ENABLED] ?: true,
+            syncSystemUserDictionary = prefs[Keys.SYNC_SYSTEM_USER_DICTIONARY] ?: true,
+            learnTypingHistory = prefs[Keys.LEARN_TYPING_HISTORY] ?: true,
             customTones = customTones,
             showNumbersRow = prefs[Keys.SHOW_NUMBERS_ROW] ?: true,
             autoCapitalize = prefs[Keys.AUTO_CAPITALIZE] ?: true,
@@ -178,6 +184,18 @@ class SettingsRepository(private val context: Context) {
         context.settingsDataStore.edit { prefs ->
             prefs[Keys.SCREEN_CONTEXT_ENABLED] = enabled
         }
+    }
+
+    suspend fun setWordSuggestionsEnabled(enabled: Boolean) {
+        context.settingsDataStore.edit { it[Keys.WORD_SUGGESTIONS_ENABLED] = enabled }
+    }
+
+    suspend fun setSyncSystemUserDictionary(enabled: Boolean) {
+        context.settingsDataStore.edit { it[Keys.SYNC_SYSTEM_USER_DICTIONARY] = enabled }
+    }
+
+    suspend fun setLearnTypingHistory(enabled: Boolean) {
+        context.settingsDataStore.edit { it[Keys.LEARN_TYPING_HISTORY] = enabled }
     }
 
     suspend fun addOrUpdateCustomTone(

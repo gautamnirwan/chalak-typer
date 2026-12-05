@@ -3,10 +3,12 @@ package com.chalaktyper
 import android.app.Application
 import com.chalaktyper.ai.GeminiService
 import com.chalaktyper.data.SettingsRepository
+import com.chalaktyper.dictionary.WordRepository
 
 class AppContainer(application: Application) {
     val settingsRepository: SettingsRepository = SettingsRepository(application.applicationContext)
     val geminiService: GeminiService = GeminiService()
+    val wordRepository: WordRepository = WordRepository(application.applicationContext)
 }
 
 class ChalakApplication : Application() {

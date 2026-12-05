@@ -24,10 +24,12 @@ import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -132,28 +134,30 @@ fun GlassCard(
 ) {
     val ext = LocalExtendedColors.current
     val shape = RoundedCornerShape(20.dp)
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .shadow(
-                elevation = if (ext.isDark) 8.dp else 4.dp,
-                shape = shape,
-                ambientColor = Color.Black.copy(alpha = if (ext.isDark) 0.35f else 0.08f),
-                spotColor = Color.Black.copy(alpha = if (ext.isDark) 0.35f else 0.08f)
-            )
-            .clip(shape)
-            .background(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        containerColor,
-                        containerColor.copy(alpha = 0.96f)
+    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .shadow(
+                    elevation = if (ext.isDark) 8.dp else 4.dp,
+                    shape = shape,
+                    ambientColor = Color.Black.copy(alpha = if (ext.isDark) 0.35f else 0.08f),
+                    spotColor = Color.Black.copy(alpha = if (ext.isDark) 0.35f else 0.08f)
+                )
+                .clip(shape)
+                .background(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            containerColor,
+                            containerColor.copy(alpha = 0.96f)
+                        )
                     )
                 )
-            )
-            .border(width = 1.dp, color = borderColor, shape = shape)
-            .padding(16.dp),
-        content = content
-    )
+                .border(width = 1.dp, color = borderColor, shape = shape)
+                .padding(16.dp),
+            content = content
+        )
+    }
 }
 
 @Composable
