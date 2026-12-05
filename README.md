@@ -13,7 +13,7 @@ Chalak Typer is a production-structured AI Android Keyboard (`InputMethodService
 
 ### Option A: Download Auto-Built APK from GitHub
 1. Open the repository's **Releases** section (`latest`) or the latest run under **Actions → Build Chalak Typer APK**.
-2. Download `app-debug.apk` directly on your Android phone and tap it to install.
+2. Download `ChalakTyper.apk` directly on your Android phone and tap it to install.
 
 ### Option B: Build Locally
 1. Open `c:\antigravity\Chalak Typer` in Android Studio (Ladybug or newer) with Android SDK 35 installed, or configure `ANDROID_HOME` / `local.properties` (`sdk.dir=...`).

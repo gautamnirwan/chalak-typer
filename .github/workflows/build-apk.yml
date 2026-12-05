@@ -31,25 +31,44 @@ jobs:
       - name: Run unit tests
         run: ./gradlew testDebugUnitTest --no-daemon
 
-      - name: Build Debug APK
-        run: ./gradlew assembleDebug --no-daemon
+      - name: Decode release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > "${RUNNER_TEMP}/release.jks"
+
+      - name: Build Signed Release APK
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/release.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Verify APK signature and copy artifact
+        run: |
+          APK_IN="app/build/outputs/apk/release/app-release.apk"
+          APKSIGNER="$(find "${ANDROID_HOME}/build-tools" -name apksigner | sort -V | tail -n 1)"
+          "$APKSIGNER" verify --verbose --print-certs "$APK_IN"
+          cp "$APK_IN" "${RUNNER_TEMP}/ChalakTyper.apk"
 
       - name: Upload APK workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: chalak-typer-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: ChalakTyper-APK
+          path: ${{ runner.temp }}/ChalakTyper.apk
           if-no-files-found: error
 
       - name: Publish APK to Latest Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
+          APK_OUT="${RUNNER_TEMP}/ChalakTyper.apk"
           if gh release view latest >/dev/null 2>&1; then
-            gh release upload latest "$APK_PATH" --clobber
+            gh release delete-asset latest app-debug.apk --yes || true
+            gh release upload latest "$APK_OUT" --clobber
           else
-            gh release create latest "$APK_PATH" \
-              --title "Chalak Typer (Latest Debug APK)" \
-              --notes "Automated debug APK build from commit ${GITHUB_SHA}"
+            gh release create latest "$APK_OUT" \
+              --title "Chalak Typer (Latest APK)" \
+              --notes "Signed release APK build from commit ${GITHUB_SHA}"
           fi
