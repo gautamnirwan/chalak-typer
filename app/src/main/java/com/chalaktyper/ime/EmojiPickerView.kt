@@ -23,7 +23,7 @@ import com.chalaktyper.data.AppSettings
 class EmojiPickerView(
     context: Context,
     private val onEmojiSelected: (String) -> Unit,
-    private val onBackspace: () -> Unit,
+    private val onBackspace: () -> Boolean,
     private val onBackToKeyboard: () -> Unit
 ) : LinearLayout(context) {
 
@@ -88,8 +88,9 @@ class EmojiPickerView(
     private val repeatHandler = Handler(Looper.getMainLooper())
     private val repeatBackspace = object : Runnable {
         override fun run() {
-            onBackspace()
-            repeatHandler.postDelayed(this, 65L)
+            if (onBackspace()) {
+                repeatHandler.postDelayed(this, 65L)
+            }
         }
     }
 
@@ -227,9 +228,20 @@ class EmojiPickerView(
         gridAdapter.submit(items)
     }
 
+    fun cancelInteractions() {
+        repeatHandler.removeCallbacks(repeatBackspace)
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (visibility != VISIBLE) {
+            cancelInteractions()
+        }
+    }
+
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        repeatHandler.removeCallbacks(repeatBackspace)
+        cancelInteractions()
     }
 
     private inner class EmojiAdapter : BaseAdapter() {

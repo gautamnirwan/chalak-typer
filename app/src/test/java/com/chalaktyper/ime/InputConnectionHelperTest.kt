@@ -1,11 +1,13 @@
 package com.chalaktyper.ime
 
 import android.text.InputType
+import android.view.inputmethod.InputConnection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.lang.reflect.Proxy
 
 class InputConnectionHelperTest {
 
@@ -79,5 +81,41 @@ class InputConnectionHelperTest {
         assertEquals("hello" to null, single)
 
         assertNull(InputConnectionHelper.extractCompletedWordBeforeSeparator("trailing "))
+    }
+
+    @Test
+    fun `performSmartBackspace returns false when text before cursor is empty`() {
+        assertFalse(InputConnectionHelper.performSmartBackspace(null, deleteWord = false))
+
+        val buffer = StringBuilder("hi there")
+        val fakeIc = Proxy.newProxyInstance(
+            InputConnection::class.java.classLoader,
+            arrayOf(InputConnection::class.java)
+        ) { _, method, args ->
+            when (method.name) {
+                "getSelectedText" -> null
+                "getTextBeforeCursor" -> {
+                    val maxLen = (args?.getOrNull(0) as? Int) ?: 0
+                    if (buffer.isEmpty()) "" else buffer.takeLast(maxLen)
+                }
+                "deleteSurroundingText" -> {
+                    val beforeLen = (args?.getOrNull(0) as? Int) ?: 0
+                    val cut = beforeLen.coerceAtMost(buffer.length)
+                    buffer.delete(buffer.length - cut, buffer.length)
+                    true
+                }
+                else -> false
+            }
+        } as InputConnection
+
+        assertTrue(InputConnectionHelper.performSmartBackspace(fakeIc, deleteWord = true))
+        assertEquals("hi ", buffer.toString())
+
+        assertTrue(InputConnectionHelper.performSmartBackspace(fakeIc, deleteWord = true))
+        assertEquals("", buffer.toString())
+
+        // No text remains: must return false so repeat vibration halts immediately
+        assertFalse(InputConnectionHelper.performSmartBackspace(fakeIc, deleteWord = false))
+        assertFalse(InputConnectionHelper.performSmartBackspace(fakeIc, deleteWord = true))
     }
 }

@@ -7,7 +7,8 @@ enum class KeyboardMode {
     ALPHA,
     SYMBOLS_1,
     SYMBOLS_2,
-    EMOJI
+    EMOJI,
+    CLIPBOARD
 }
 
 enum class ShiftState {
@@ -107,7 +108,7 @@ object KeyboardLayoutModel {
             KeyboardMode.ALPHA -> buildAlphaRows(shiftState, showNumbersRow, actionMeta)
             KeyboardMode.SYMBOLS_1 -> buildSymbols1Rows(actionMeta)
             KeyboardMode.SYMBOLS_2 -> buildSymbols2Rows(actionMeta)
-            KeyboardMode.EMOJI -> emptyList()
+            KeyboardMode.EMOJI, KeyboardMode.CLIPBOARD -> emptyList()
         }
     }
 

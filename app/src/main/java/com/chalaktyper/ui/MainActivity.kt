@@ -63,6 +63,7 @@ private fun ChalakCompanionApp(viewModel: MainViewModel) {
     val validationState by viewModel.validationState.collectAsStateWithLifecycle()
     val dictionaryStats by viewModel.dictionaryStats.collectAsStateWithLifecycle()
     val gboardImportFeedback by viewModel.gboardImportFeedback.collectAsStateWithLifecycle()
+    val clipboardCount by viewModel.clipboardCount.collectAsStateWithLifecycle()
     val ext = LocalExtendedColors.current
 
     // Sync system bars with current Light / Dark theme
@@ -157,6 +158,7 @@ private fun ChalakCompanionApp(viewModel: MainViewModel) {
                         validationState = validationState,
                         dictionaryStats = dictionaryStats,
                         gboardImportFeedback = gboardImportFeedback,
+                        clipboardCount = clipboardCount,
                         onSaveAndValidateKey = viewModel::saveAndValidateApiKey,
                         onSelectModel = viewModel::setSelectedModel,
                         onSelectThinkingLevel = viewModel::setThinkingLevel,
@@ -171,6 +173,8 @@ private fun ChalakCompanionApp(viewModel: MainViewModel) {
                         onRefreshSystemDictionary = viewModel::refreshSystemDictionaryNow,
                         onClearLearnedHistory = viewModel::clearLearnedWordHistory,
                         onClearGboardImport = viewModel::clearGboardImportedDictionary,
+                        onToggleClipboardHistory = viewModel::setClipboardHistoryEnabled,
+                        onClearClipboardHistory = viewModel::clearClipboardHistory,
                         onSelectHapticStrength = viewModel::setHapticStrength,
                         onToggleKeyPressSound = viewModel::setKeyPressSound,
                         onToggleKeyPreview = viewModel::setKeyPreviewPopup,

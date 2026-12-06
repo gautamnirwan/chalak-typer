@@ -147,28 +147,29 @@ object InputConnectionHelper {
         return true
     }
 
-    fun performSmartBackspace(ic: InputConnection?, deleteWord: Boolean) {
-        if (ic == null) return
+    fun performSmartBackspace(ic: InputConnection?, deleteWord: Boolean): Boolean {
+        if (ic == null) return false
         val selected = ic.getSelectedText(0)
         if (!selected.isNullOrEmpty()) {
             ic.commitText("", 1)
-            return
+            return true
         }
 
         if (deleteWord) {
             val before = ic.getTextBeforeCursor(64, 0)?.toString().orEmpty()
-            if (before.isEmpty()) return
+            if (before.isEmpty()) return false
             val deleteCount = computeTrailingWordDeleteLength(before)
-            if (deleteCount > 0) {
+            return if (deleteCount > 0) {
                 ic.deleteSurroundingText(deleteCount, 0)
+            } else {
+                false
             }
-            return
         }
 
         val before = ic.getTextBeforeCursor(24, 0)?.toString().orEmpty()
-        if (before.isEmpty()) return
+        if (before.isEmpty()) return false
         val graphemeLength = computeLastGraphemeLength(before)
-        if (graphemeLength > 0) {
+        return if (graphemeLength > 0) {
             ic.deleteSurroundingText(graphemeLength, 0)
         } else {
             ic.deleteSurroundingTextInCodePoints(1, 0)

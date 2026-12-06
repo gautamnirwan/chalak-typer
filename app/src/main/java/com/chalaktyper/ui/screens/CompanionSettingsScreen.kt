@@ -97,6 +97,7 @@ fun CompanionSettingsScreen(
     validationState: ApiValidationState,
     dictionaryStats: DictionaryStats,
     gboardImportFeedback: GboardImportFeedback,
+    clipboardCount: Int,
     onSaveAndValidateKey: (String) -> Unit,
     onSelectModel: (GeminiModelOption) -> Unit,
     onSelectThinkingLevel: (ThinkingLevelOption) -> Unit,
@@ -111,6 +112,8 @@ fun CompanionSettingsScreen(
     onRefreshSystemDictionary: () -> Unit,
     onClearLearnedHistory: () -> Unit,
     onClearGboardImport: () -> Unit,
+    onToggleClipboardHistory: (Boolean) -> Unit,
+    onClearClipboardHistory: () -> Unit,
     onSelectHapticStrength: (HapticStrength) -> Unit,
     onToggleKeyPressSound: (Boolean) -> Unit,
     onToggleKeyPreview: (Boolean) -> Unit,
@@ -583,6 +586,25 @@ fun CompanionSettingsScreen(
                             ) {
                                 Text(text = "Clear Gboard Import", fontSize = 11.5.sp)
                             }
+                        }
+                    }
+
+                    SettingsDivider()
+
+                    CheckboxSettingRow(
+                        title = "Clipboard History Manager",
+                        subtitle = "$clipboardCount saved clips · tap clipboard icon on toolbar to paste or pin",
+                        checked = settings.clipboardHistoryEnabled,
+                        onCheckedChange = onToggleClipboardHistory
+                    )
+                    if (clipboardCount > 0) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = onClearClipboardHistory,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Text(text = "Clear Clipboard History", fontSize = 11.5.sp)
                         }
                     }
 

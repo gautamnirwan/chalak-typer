@@ -30,7 +30,7 @@ class ChalakKeyboardView @JvmOverloads constructor(
 
     interface Listener {
         fun onCharacterKey(text: String)
-        fun onBackspace(deleteWord: Boolean)
+        fun onBackspace(deleteWord: Boolean): Boolean
         fun onShiftTap(isDoubleTap: Boolean)
         fun onShiftLongPress()
         fun onSpaceTap()
@@ -73,6 +73,7 @@ class ChalakKeyboardView @JvmOverloads constructor(
     private var spaceSlideAccumulatedPx: Float = 0f
     private var lastShiftTapTimeMs: Long = 0L
     private var backspaceRepeatTicks: Int = 0
+    private var isBackspaceRepeating: Boolean = false
 
     private val vibrator: Vibrator? by lazy {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -158,11 +159,18 @@ class ChalakKeyboardView @JvmOverloads constructor(
     private val backspaceRepeatRunnable = object : Runnable {
         override fun run() {
             val key = pressedKey
-            if (key == null || key.spec.type != KeyType.BACKSPACE) return
+            if (key == null || key.spec.type != KeyType.BACKSPACE || !isBackspaceRepeating) {
+                stopBackspaceRepeat(cancelMotor = true)
+                return
+            }
             backspaceRepeatTicks++
             val deleteWord = backspaceRepeatTicks >= 16
-            performFeedback(isStrong = false)
-            listener?.onBackspace(deleteWord = deleteWord)
+            val didDelete = listener?.onBackspace(deleteWord = deleteWord) ?: false
+            if (!didDelete) {
+                stopBackspaceRepeat(cancelMotor = true)
+                return
+            }
+            performFeedback(isStrong = false, isRepeatTick = true)
             handler.postDelayed(this, if (deleteWord) 85L else 55L)
         }
     }
@@ -224,7 +232,7 @@ class ChalakKeyboardView @JvmOverloads constructor(
         val totalRows = when (mode) {
             KeyboardMode.ALPHA -> if (settings.showNumbersRow) 5 else 4
             KeyboardMode.SYMBOLS_1, KeyboardMode.SYMBOLS_2 -> 4
-            KeyboardMode.EMOJI -> 4
+            KeyboardMode.EMOJI, KeyboardMode.CLIPBOARD -> 4
         }
         val standardRows = if (hasCompactNumberRow) totalRows - 1 else totalRows
         val keysTotal = (if (hasCompactNumberRow) numberRowHeightPx() else 0f) +
@@ -525,9 +533,13 @@ class ChalakKeyboardView @JvmOverloads constructor(
             }
         }
 
-        if (!longPressHandled && current.spec.type == KeyType.CHARACTER) {
+        if (!longPressHandled && (current.spec.type == KeyType.CHARACTER || current.spec.type == KeyType.BACKSPACE)) {
             val hovered = findKeyAt(x, y)
-            if (hovered != null && hovered.spec.id != current.spec.id && hovered.spec.type == KeyType.CHARACTER) {
+            if (current.spec.type == KeyType.BACKSPACE && (hovered == null || hovered.spec.type != KeyType.BACKSPACE)) {
+                stopBackspaceRepeat(cancelMotor = isBackspaceRepeating)
+                return
+            }
+            if (current.spec.type == KeyType.CHARACTER && hovered != null && hovered.spec.id != current.spec.id && hovered.spec.type == KeyType.CHARACTER) {
                 clearPendingCallbacks()
                 pressedKey = hovered
                 if (settings.keyPreviewPopup) {
@@ -543,7 +555,11 @@ class ChalakKeyboardView @JvmOverloads constructor(
 
     private fun handlePointerUp() {
         val key = pressedKey
+        val wasRepeating = isBackspaceRepeating
         clearPendingCallbacks()
+        if (wasRepeating) {
+            stopBackspaceRepeat(cancelMotor = true)
+        }
 
         if (previewPopup.isShowingAlternates()) {
             val chosen = previewPopup.consumeSelectedAlternate()
@@ -581,8 +597,23 @@ class ChalakKeyboardView @JvmOverloads constructor(
     }
 
     private fun startBackspaceRepeat() {
-        listener?.onBackspace(deleteWord = false)
+        val didDelete = listener?.onBackspace(deleteWord = false) ?: false
+        if (!didDelete) {
+            stopBackspaceRepeat(cancelMotor = true)
+            return
+        }
+        isBackspaceRepeating = true
+        performFeedback(isStrong = false, isRepeatTick = true)
         handler.postDelayed(backspaceRepeatRunnable, 55L)
+    }
+
+    private fun stopBackspaceRepeat(cancelMotor: Boolean) {
+        handler.removeCallbacks(backspaceRepeatRunnable)
+        isBackspaceRepeating = false
+        backspaceRepeatTicks = 0
+        if (cancelMotor) {
+            cancelVibrator()
+        }
     }
 
     private fun findKeyAt(x: Float, y: Float): RenderedKey? {
@@ -612,11 +643,13 @@ class ChalakKeyboardView @JvmOverloads constructor(
         return best
     }
 
-    private fun performFeedback(isStrong: Boolean) {
+    private fun performFeedback(isStrong: Boolean, isRepeatTick: Boolean = false) {
         val strength = settings.hapticStrength
         if (strength != HapticStrength.OFF) {
-            val duration = if (isStrong) strength.durationMs + 10L else strength.durationMs
-            val amplitude = if (isStrong) (strength.amplitude + 35).coerceAtMost(255) else strength.amplitude
+            val baseDuration = if (isStrong) strength.durationMs + 10L else strength.durationMs
+            val duration = if (isRepeatTick) baseDuration.coerceAtMost(10L) else baseDuration
+            val baseAmp = if (isStrong) (strength.amplitude + 35).coerceAtMost(255) else strength.amplitude
+            val amplitude = if (isRepeatTick) (baseAmp * 0.7f).toInt().coerceAtLeast(30) else baseAmp
             runCatching {
                 vibrator?.let { vib ->
                     if (vib.hasVibrator()) {
@@ -625,11 +658,15 @@ class ChalakKeyboardView @JvmOverloads constructor(
                 }
             }
         }
-        if (settings.keyPressSound) {
+        if (settings.keyPressSound && !isRepeatTick) {
             runCatching {
                 audioManager?.playSoundEffect(AudioManager.FX_KEY_CLICK, 0.55f)
             }
         }
+    }
+
+    private fun cancelVibrator() {
+        runCatching { vibrator?.cancel() }
     }
 
     private fun clearPendingCallbacks() {
@@ -637,8 +674,18 @@ class ChalakKeyboardView @JvmOverloads constructor(
         handler.removeCallbacks(backspaceRepeatRunnable)
     }
 
+    fun cancelInteractions() {
+        resetTouchState()
+    }
+
     private fun resetTouchState() {
+        val wasRepeating = isBackspaceRepeating
         clearPendingCallbacks()
+        isBackspaceRepeating = false
+        backspaceRepeatTicks = 0
+        if (wasRepeating) {
+            cancelVibrator()
+        }
         previewPopup.dismissAll()
         pressedKey = null
         longPressHandled = false
@@ -647,8 +694,23 @@ class ChalakKeyboardView @JvmOverloads constructor(
         invalidate()
     }
 
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (visibility != VISIBLE) {
+            resetTouchState()
+        }
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (!hasWindowFocus) {
+            resetTouchState()
+        }
+    }
+
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         resetTouchState()
+        cancelVibrator()
     }
 }

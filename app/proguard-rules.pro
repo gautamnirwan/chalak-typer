@@ -19,6 +19,10 @@
 -keepclassmembers class com.chalaktyper.dictionary.** {
     *** Companion;
 }
+-keep,includedescriptorclasses class com.chalaktyper.clipboard.**$$serializer { *; }
+-keepclassmembers class com.chalaktyper.clipboard.** {
+    *** Companion;
+}
 
 # Keep Android entry points and ViewModel
 -keep public class com.chalaktyper.ChalakApplication {

@@ -19,6 +19,8 @@ import com.chalaktyper.ChalakApplication
 import com.chalaktyper.ai.GeminiErrorType
 import com.chalaktyper.ai.GeminiResult
 import com.chalaktyper.ai.GeminiService
+import com.chalaktyper.clipboard.ClipboardClip
+import com.chalaktyper.clipboard.ClipboardHistoryManager
 import com.chalaktyper.data.AppSettings
 import com.chalaktyper.data.CustomTonePrompt
 import com.chalaktyper.data.KeyboardHeightOption
@@ -37,6 +39,7 @@ class ChalakInputMethodService : InputMethodService(),
     ChalakKeyboardView.Listener,
     AiToolbarView.Listener,
     KeyboardResizeOverlay.Listener,
+    ClipboardPanelView.Listener,
     VoiceInputController.Callback {
 
     private sealed interface RetryableAction {
@@ -59,6 +62,7 @@ class ChalakInputMethodService : InputMethodService(),
     private lateinit var settingsRepository: SettingsRepository
     private lateinit var geminiService: GeminiService
     private lateinit var wordRepository: WordRepository
+    private lateinit var clipboardHistoryManager: ClipboardHistoryManager
     private lateinit var voiceController: VoiceInputController
 
     private var rootContainer: LinearLayout? = null
@@ -66,7 +70,16 @@ class ChalakInputMethodService : InputMethodService(),
     private var aiToolbarView: AiToolbarView? = null
     private var keyboardView: ChalakKeyboardView? = null
     private var emojiPickerView: EmojiPickerView? = null
+    private var clipboardPanelView: ClipboardPanelView? = null
     private var resizeOverlay: KeyboardResizeOverlay? = null
+
+    private var clipboardManager: ClipboardManager? = null
+    private val primaryClipListener = ClipboardManager.OnPrimaryClipChangedListener {
+        clipboardHistoryManager.syncFromSystemClipboard(
+            clipboardManager = clipboardManager,
+            enabled = currentSettings.clipboardHistoryEnabled && !isProtectedInput
+        )
+    }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -98,13 +111,25 @@ class ChalakInputMethodService : InputMethodService(),
         settingsRepository = container.settingsRepository
         geminiService = container.geminiService
         wordRepository = container.wordRepository
+        clipboardHistoryManager = container.clipboardHistoryManager
         voiceController = VoiceInputController(this, this)
         currentSettings = settingsRepository.settingsState.value
+
+        clipboardManager = (getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)?.also { cm ->
+            runCatching { cm.addPrimaryClipChangedListener(primaryClipListener) }
+        }
 
         serviceScope.launch {
             settingsRepository.settingsState.collect { updated ->
                 currentSettings = updated
                 refreshUi()
+            }
+        }
+        serviceScope.launch {
+            clipboardHistoryManager.clipsState.collect {
+                if (keyboardMode == KeyboardMode.CLIPBOARD) {
+                    refreshUi()
+                }
             }
         }
     }
@@ -161,6 +186,12 @@ class ChalakInputMethodService : InputMethodService(),
         ).apply {
             visibility = View.GONE
         }
+        val clipboardPanel = ClipboardPanelView(
+            context = this,
+            listener = this
+        ).apply {
+            visibility = View.GONE
+        }
         val overlay = KeyboardResizeOverlay(this, this).apply {
             visibility = View.GONE
             layoutParams = FrameLayout.LayoutParams(
@@ -171,6 +202,7 @@ class ChalakInputMethodService : InputMethodService(),
 
         keyboardFrame.addView(keyboard)
         keyboardFrame.addView(emoji)
+        keyboardFrame.addView(clipboardPanel)
         keyboardFrame.addView(overlay)
 
         deckColumn.addView(toolbar)
@@ -183,6 +215,7 @@ class ChalakInputMethodService : InputMethodService(),
         aiToolbarView = toolbar
         keyboardView = keyboard
         emojiPickerView = emoji
+        clipboardPanelView = clipboardPanel
         resizeOverlay = overlay
 
         refreshUi()
@@ -191,6 +224,8 @@ class ChalakInputMethodService : InputMethodService(),
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        keyboardView?.cancelInteractions()
+        emojiPickerView?.cancelInteractions()
         activeAiJob?.cancel()
         voiceController.cancel()
         pendingPreview = null
@@ -204,6 +239,9 @@ class ChalakInputMethodService : InputMethodService(),
         syncAutoCaps(info)
         if (currentSettings.syncSystemUserDictionary && !isProtectedInput) {
             wordRepository.refreshSystemDictionary()
+        }
+        if (currentSettings.clipboardHistoryEnabled && !isProtectedInput) {
+            clipboardHistoryManager.syncFromSystemClipboard(clipboardManager, true)
         }
         refreshUi()
     }
@@ -228,6 +266,8 @@ class ChalakInputMethodService : InputMethodService(),
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
+        keyboardView?.cancelInteractions()
+        emojiPickerView?.cancelInteractions()
         activeAiJob?.cancel()
         voiceController.cancel()
         mainHandler.removeCallbacks(autoDismissBannerRunnable)
@@ -237,6 +277,9 @@ class ChalakInputMethodService : InputMethodService(),
 
     override fun onDestroy() {
         super.onDestroy()
+        keyboardView?.cancelInteractions()
+        emojiPickerView?.cancelInteractions()
+        runCatching { clipboardManager?.removePrimaryClipChangedListener(primaryClipListener) }
         activeAiJob?.cancel()
         voiceController.destroy()
         mainHandler.removeCallbacks(autoDismissBannerRunnable)
@@ -263,14 +306,18 @@ class ChalakInputMethodService : InputMethodService(),
         syncWordSuggestions()
     }
 
-    override fun onBackspace(deleteWord: Boolean) {
-        InputConnectionHelper.performSmartBackspace(currentInputConnection, deleteWord)
+    override fun onBackspace(deleteWord: Boolean): Boolean {
+        val didDelete = InputConnectionHelper.performSmartBackspace(currentInputConnection, deleteWord)
+        if (!didDelete) {
+            return false
+        }
         lastAutoTranslatedOutput = null
         if (keyboardMode == KeyboardMode.ALPHA && currentSettings.autoCapitalize) {
             syncAutoCaps(currentInputEditorInfo)
             refreshKeyboardView()
         }
         syncWordSuggestions()
+        return true
     }
 
     override fun onShiftTap(isDoubleTap: Boolean) {
@@ -333,6 +380,8 @@ class ChalakInputMethodService : InputMethodService(),
     }
 
     override fun onSwitchMode(mode: KeyboardMode) {
+        keyboardView?.cancelInteractions()
+        emojiPickerView?.cancelInteractions()
         keyboardMode = mode
         refreshUi()
     }
@@ -568,13 +617,70 @@ class ChalakInputMethodService : InputMethodService(),
     }
 
     override fun onOpenResizeModeClick() {
-        if (keyboardMode == KeyboardMode.EMOJI) {
+        if (keyboardMode == KeyboardMode.EMOJI || keyboardMode == KeyboardMode.CLIPBOARD) {
             keyboardMode = KeyboardMode.ALPHA
         }
         val cfg = KeyboardLayoutConfig.fromSettings(currentSettings)
         liveResizeConfig = cfg
         panelState = AiPanelState.ResizeControls(cfg, fromDrag = false)
         refreshUi()
+    }
+
+    override fun onClipboardClick() {
+        keyboardView?.cancelInteractions()
+        emojiPickerView?.cancelInteractions()
+        if (panelState is AiPanelState.ResizeControls) {
+            liveResizeConfig = null
+            panelState = defaultIdlePanelState()
+        }
+        if (keyboardMode == KeyboardMode.CLIPBOARD) {
+            keyboardMode = KeyboardMode.ALPHA
+        } else {
+            if (currentSettings.clipboardHistoryEnabled && !isProtectedInput) {
+                clipboardHistoryManager.syncFromSystemClipboard(clipboardManager, true)
+            }
+            keyboardMode = KeyboardMode.CLIPBOARD
+        }
+        refreshUi()
+    }
+
+    // --- ClipboardPanelView.Listener ---
+
+    override fun onClipboardPasteClip(clip: ClipboardClip) {
+        val ic = currentInputConnection ?: return
+        val undo = InputConnectionHelper.commitTextAtCursor(ic, clip.text)
+        if (undo != null) {
+            lastUndoSnapshot = undo
+        }
+        lastAutoTranslatedOutput = null
+        if (keyboardMode == KeyboardMode.ALPHA && currentSettings.autoCapitalize) {
+            syncAutoCaps(currentInputEditorInfo)
+        }
+        syncWordSuggestions()
+    }
+
+    override fun onClipboardTogglePin(clipId: String) {
+        clipboardHistoryManager.togglePin(clipId)
+    }
+
+    override fun onClipboardDeleteClip(clipId: String) {
+        clipboardHistoryManager.deleteClip(clipId)
+    }
+
+    override fun onClipboardClearUnpinned() {
+        clipboardHistoryManager.clearUnpinned()
+    }
+
+    override fun onClipboardSyncNowClick() {
+        clipboardHistoryManager.syncFromSystemClipboard(
+            clipboardManager = clipboardManager,
+            enabled = true
+        )
+        refreshUi()
+    }
+
+    override fun onClipboardBackToKeyboard() {
+        onSwitchMode(KeyboardMode.ALPHA)
     }
 
     override fun onResizePresetClick(config: KeyboardLayoutConfig) {
@@ -948,7 +1054,8 @@ class ChalakInputMethodService : InputMethodService(),
     private fun computeCurrentSuggestions(): List<WordSuggestion> {
         if (!currentSettings.wordSuggestionsEnabled ||
             isProtectedInput ||
-            keyboardMode == KeyboardMode.EMOJI
+            keyboardMode == KeyboardMode.EMOJI ||
+            keyboardMode == KeyboardMode.CLIPBOARD
         ) {
             return emptyList()
         }
@@ -1075,42 +1182,66 @@ class ChalakInputMethodService : InputMethodService(),
             settings = effSettings,
             palette = palette,
             canUndo = lastUndoSnapshot != null,
+            isClipboardActive = keyboardMode == KeyboardMode.CLIPBOARD && !inResize,
             suggestions = if (inResize) emptyList() else computeCurrentSuggestions()
         )
 
         val keyboard = keyboardView ?: return
         val emoji = emojiPickerView ?: return
+        val clipboard = clipboardPanelView
         val overlay = resizeOverlay
 
-        if (keyboardMode == KeyboardMode.EMOJI && !inResize) {
-            keyboard.visibility = View.GONE
-            emoji.visibility = View.VISIBLE
-            overlay?.visibility = View.GONE
-            emoji.updateState(
-                recent = effSettings.recentEmojis,
-                palette = palette,
-                targetHeightPx = keyboard.currentKeyboardHeightPx()
-            )
-        } else {
-            emoji.visibility = View.GONE
-            keyboard.visibility = View.VISIBLE
-            keyboard.updateState(
-                mode = keyboardMode,
-                shiftState = shiftState,
-                settings = effSettings,
-                palette = palette,
-                actionMeta = actionMeta
-            )
-            if (overlay != null) {
-                overlay.visibility = if (inResize) View.VISIBLE else View.GONE
-                if (inResize) {
-                    overlay.updateState(
-                        config = cfg,
-                        palette = palette,
-                        containerWidthProvider = {
-                            rootContainer?.width?.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
-                        }
-                    )
+        when {
+            keyboardMode == KeyboardMode.EMOJI && !inResize -> {
+                keyboard.cancelInteractions()
+                keyboard.visibility = View.GONE
+                clipboard?.visibility = View.GONE
+                overlay?.visibility = View.GONE
+                emoji.visibility = View.VISIBLE
+                emoji.updateState(
+                    recent = effSettings.recentEmojis,
+                    palette = palette,
+                    targetHeightPx = keyboard.currentKeyboardHeightPx()
+                )
+            }
+            keyboardMode == KeyboardMode.CLIPBOARD && !inResize -> {
+                keyboard.cancelInteractions()
+                emoji.cancelInteractions()
+                keyboard.visibility = View.GONE
+                emoji.visibility = View.GONE
+                overlay?.visibility = View.GONE
+                clipboard?.visibility = View.VISIBLE
+                clipboard?.updateState(
+                    clips = clipboardHistoryManager.clipsState.value,
+                    palette = palette,
+                    historyEnabled = effSettings.clipboardHistoryEnabled,
+                    isProtectedField = isProtectedInput,
+                    targetHeightPx = keyboard.currentKeyboardHeightPx()
+                )
+            }
+            else -> {
+                emoji.cancelInteractions()
+                emoji.visibility = View.GONE
+                clipboard?.visibility = View.GONE
+                keyboard.visibility = View.VISIBLE
+                keyboard.updateState(
+                    mode = keyboardMode,
+                    shiftState = shiftState,
+                    settings = effSettings,
+                    palette = palette,
+                    actionMeta = actionMeta
+                )
+                if (overlay != null) {
+                    overlay.visibility = if (inResize) View.VISIBLE else View.GONE
+                    if (inResize) {
+                        overlay.updateState(
+                            config = cfg,
+                            palette = palette,
+                            containerWidthProvider = {
+                                rootContainer?.width?.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+                            }
+                        )
+                    }
                 }
             }
         }

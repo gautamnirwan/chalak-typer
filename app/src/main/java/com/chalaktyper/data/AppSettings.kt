@@ -239,6 +239,7 @@ data class AppSettings(
     val wordSuggestionsEnabled: Boolean = true,
     val syncSystemUserDictionary: Boolean = true,
     val learnTypingHistory: Boolean = true,
+    val clipboardHistoryEnabled: Boolean = true,
     val customTones: List<CustomTonePrompt> = emptyList(),
     val showNumbersRow: Boolean = true,
     val autoCapitalize: Boolean = true,

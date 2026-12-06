@@ -27,8 +27,11 @@ import com.chalaktyper.ime.ScreenContextAccessibilityService
 import com.chalaktyper.ime.ScreenContextStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -61,9 +64,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val settingsRepository = container.settingsRepository
     private val geminiService = container.geminiService
     private val wordRepository = container.wordRepository
+    private val clipboardHistoryManager = container.clipboardHistoryManager
 
     val settings: StateFlow<AppSettings> = settingsRepository.settingsState
     val dictionaryStats: StateFlow<DictionaryStats> = wordRepository.statsState
+    val clipboardCount: StateFlow<Int> = clipboardHistoryManager.clipsState
+        .map { it.size }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
     private val _systemStatus = MutableStateFlow(ImeSystemStatus())
     val systemStatus: StateFlow<ImeSystemStatus> = _systemStatus.asStateFlow()
@@ -204,6 +211,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setLearnTypingHistory(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setLearnTypingHistory(enabled) }
+    }
+
+    fun setClipboardHistoryEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setClipboardHistoryEnabled(enabled) }
+    }
+
+    fun clearClipboardHistory() {
+        viewModelScope.launch {
+            clipboardHistoryManager.clearAll()
+        }
     }
 
     fun refreshSystemDictionaryNow() {

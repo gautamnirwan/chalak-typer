@@ -108,6 +108,7 @@ class AiToolbarView(
         fun onResizePresetClick(config: KeyboardLayoutConfig)
         fun onResizeResetClick()
         fun onResizeDoneClick()
+        fun onClipboardClick()
     }
 
     private val density = context.resources.displayMetrics.density
@@ -115,6 +116,7 @@ class AiToolbarView(
     private var currentSettings: AppSettings = AppSettings()
     private var palette: ImePalette = ImePalette.resolve(context, currentSettings)
     private var canUndo: Boolean = false
+    private var isClipboardActive: Boolean = false
     private var currentSuggestions: List<WordSuggestion> = emptyList()
 
     private var voiceTranscriptView: TextView? = null
@@ -132,6 +134,7 @@ class AiToolbarView(
         settings: AppSettings,
         palette: ImePalette,
         canUndo: Boolean,
+        isClipboardActive: Boolean = this.isClipboardActive,
         suggestions: List<WordSuggestion> = currentSuggestions
     ) {
         val prevState = currentState
@@ -139,6 +142,7 @@ class AiToolbarView(
         this.currentSettings = settings
         this.palette = palette
         this.canUndo = canUndo
+        this.isClipboardActive = isClipboardActive
         this.currentSuggestions = suggestions
 
         if (prevState is AiPanelState.VoiceListening && state is AiPanelState.VoiceListening) {
@@ -416,6 +420,18 @@ class AiToolbarView(
 
         scroll.addView(chipsRow)
         bar.addView(scroll)
+
+        // Pinned quick Clipboard button beside Voice Mic
+        bar.addView(
+            createCircleIconButton(
+                iconRes = R.drawable.ic_clipboard,
+                isActive = isClipboardActive,
+                tint = if (isClipboardActive) palette.onPrimary else palette.onSurfaceVariant,
+                bg = if (isClipboardActive) palette.primary else palette.surfaceHigh
+            ) { listener.onClipboardClick() }.apply {
+                (layoutParams as LinearLayout.LayoutParams).marginStart = dp(6)
+            }
+        )
 
         // Right-aligned circular Voice Mic button matching prototype
         val voiceActive = activeTab == ToolbarTab.VOICE
@@ -879,6 +895,14 @@ class AiToolbarView(
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             layoutParams = LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
         }
+        val clipBtn = createCircleIconButton(
+            iconRes = R.drawable.ic_clipboard,
+            isActive = isClipboardActive,
+            tint = if (isClipboardActive) palette.onPrimary else palette.onSurfaceVariant,
+            bg = if (isClipboardActive) palette.primary else palette.surfaceHigh
+        ) { listener.onClipboardClick() }.apply {
+            (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(6)
+        }
         val resizeBtn = createCircleIconButton(
             iconRes = R.drawable.ic_resize,
             isActive = false,
@@ -896,6 +920,7 @@ class AiToolbarView(
 
         bar.addView(lockIcon)
         bar.addView(label)
+        bar.addView(clipBtn)
         bar.addView(resizeBtn)
         bar.addView(settingsBtn)
         return bar

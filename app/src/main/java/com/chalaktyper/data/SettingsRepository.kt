@@ -43,6 +43,7 @@ class SettingsRepository(private val context: Context) {
         val WORD_SUGGESTIONS_ENABLED = booleanPreferencesKey("word_suggestions_enabled")
         val SYNC_SYSTEM_USER_DICTIONARY = booleanPreferencesKey("sync_system_user_dictionary")
         val LEARN_TYPING_HISTORY = booleanPreferencesKey("learn_typing_history")
+        val CLIPBOARD_HISTORY_ENABLED = booleanPreferencesKey("clipboard_history_enabled")
         val CUSTOM_TONES_JSON = stringPreferencesKey("custom_tones_json")
         val SHOW_NUMBERS_ROW = booleanPreferencesKey("show_numbers_row")
         val AUTO_CAPITALIZE = booleanPreferencesKey("auto_capitalize")
@@ -108,6 +109,7 @@ class SettingsRepository(private val context: Context) {
             wordSuggestionsEnabled = prefs[Keys.WORD_SUGGESTIONS_ENABLED] ?: true,
             syncSystemUserDictionary = prefs[Keys.SYNC_SYSTEM_USER_DICTIONARY] ?: true,
             learnTypingHistory = prefs[Keys.LEARN_TYPING_HISTORY] ?: true,
+            clipboardHistoryEnabled = prefs[Keys.CLIPBOARD_HISTORY_ENABLED] ?: true,
             customTones = customTones,
             showNumbersRow = prefs[Keys.SHOW_NUMBERS_ROW] ?: true,
             autoCapitalize = prefs[Keys.AUTO_CAPITALIZE] ?: true,
@@ -215,6 +217,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setLearnTypingHistory(enabled: Boolean) {
         context.settingsDataStore.edit { it[Keys.LEARN_TYPING_HISTORY] = enabled }
+    }
+
+    suspend fun setClipboardHistoryEnabled(enabled: Boolean) {
+        context.settingsDataStore.edit { it[Keys.CLIPBOARD_HISTORY_ENABLED] = enabled }
     }
 
     suspend fun addOrUpdateCustomTone(
