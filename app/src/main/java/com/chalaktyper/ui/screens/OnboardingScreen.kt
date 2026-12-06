@@ -53,6 +53,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.chalaktyper.BuildConfig
 import com.chalaktyper.data.AppSettings
 import com.chalaktyper.ui.ImeSystemStatus
 import com.chalaktyper.ui.components.GlassCard
@@ -312,32 +313,34 @@ fun OnboardingScreen(
                             fontSize = 12.sp
                         )
                     }
-                    OutlinedButton(
-                        onClick = {
-                            context.startActivity(
-                                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                }
+                    if (BuildConfig.HAS_SCREEN_READER) {
+                        OutlinedButton(
+                            onClick = {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                )
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (systemStatus.isScreenReaderEnabled) ext.success.copy(alpha = 0.6f)
+                                else MaterialTheme.colorScheme.outlineVariant
                             )
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(
-                            1.dp,
-                            if (systemStatus.isScreenReaderEnabled) ext.success.copy(alpha = 0.6f)
-                            else MaterialTheme.colorScheme.outlineVariant
-                        )
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Forum,
-                            contentDescription = null,
-                            tint = if (systemStatus.isScreenReaderEnabled) ext.success else MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = if (systemStatus.isScreenReaderEnabled) "Chat Reader On" else "Enable Chat Reader",
-                            fontSize = 12.sp
-                        )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Forum,
+                                contentDescription = null,
+                                tint = if (systemStatus.isScreenReaderEnabled) ext.success else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (systemStatus.isScreenReaderEnabled) "Chat Reader On" else "Enable Chat Reader",
+                                fontSize = 12.sp
+                            )
+                        }
                     }
                 }
             }

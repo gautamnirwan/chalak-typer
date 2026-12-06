@@ -29,7 +29,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run unit tests
-        run: ./gradlew testDebugUnitTest --no-daemon
+        run: ./gradlew testStandardDebugUnitTest testScreenReaderDebugUnitTest --no-daemon
 
       - name: Decode release keystore
         env:
@@ -37,38 +37,51 @@ jobs:
         run: |
           echo "$KEYSTORE_BASE64" | base64 -d > "${RUNNER_TEMP}/release.jks"
 
-      - name: Build Signed Release APK
+      - name: Build Signed Release APKs
         env:
           KEYSTORE_PATH: ${{ runner.temp }}/release.jks
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew assembleRelease --no-daemon
+        run: ./gradlew assembleStandardRelease assembleScreenReaderRelease --no-daemon
 
-      - name: Verify APK signature and copy artifact
+      - name: Verify APK signatures and permissions
         run: |
-          APK_IN="app/build/outputs/apk/release/app-release.apk"
+          APK_STD="app/build/outputs/apk/standard/release/app-standard-release.apk"
+          APK_SR="app/build/outputs/apk/screenReader/release/app-screenReader-release.apk"
           APKSIGNER="$(find "${ANDROID_HOME}/build-tools" -name apksigner | sort -V | tail -n 1)"
-          "$APKSIGNER" verify --verbose --print-certs "$APK_IN"
-          cp "$APK_IN" "${RUNNER_TEMP}/ChalakTyper.apk"
+          AAPT2="$(find "${ANDROID_HOME}/build-tools" -name aapt2 | sort -V | tail -n 1)"
+          "$APKSIGNER" verify --verbose --print-certs "$APK_STD"
+          "$APKSIGNER" verify --verbose --print-certs "$APK_SR"
+          PERMS_STD="$("$AAPT2" dump permissions "$APK_STD")"
+          echo "$PERMS_STD"
+          if echo "$PERMS_STD" | grep -q "BIND_ACCESSIBILITY_SERVICE"; then
+            echo "ERROR: Standard APK must not declare BIND_ACCESSIBILITY_SERVICE" >&2
+            exit 1
+          fi
+          cp "$APK_STD" "${RUNNER_TEMP}/ChalakTyper.apk"
+          cp "$APK_SR" "${RUNNER_TEMP}/ChalakTyper-ScreenReader.apk"
 
       - name: Upload APK workflow artifact
         uses: actions/upload-artifact@v4
         with:
           name: ChalakTyper-APK
-          path: ${{ runner.temp }}/ChalakTyper.apk
+          path: |
+            ${{ runner.temp }}/ChalakTyper.apk
+            ${{ runner.temp }}/ChalakTyper-ScreenReader.apk
           if-no-files-found: error
 
       - name: Publish APK to Latest Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          APK_OUT="${RUNNER_TEMP}/ChalakTyper.apk"
+          APK_STD="${RUNNER_TEMP}/ChalakTyper.apk"
+          APK_SR="${RUNNER_TEMP}/ChalakTyper-ScreenReader.apk"
           if gh release view latest >/dev/null 2>&1; then
             gh release delete-asset latest app-debug.apk --yes || true
-            gh release upload latest "$APK_OUT" --clobber
+            gh release upload latest "$APK_STD" "$APK_SR" --clobber
           else
-            gh release create latest "$APK_OUT" \
+            gh release create latest "$APK_STD" "$APK_SR" \
               --title "Chalak Typer (Latest APK)" \
               --notes "Signed release APK build from commit ${GITHUB_SHA}"
           fi

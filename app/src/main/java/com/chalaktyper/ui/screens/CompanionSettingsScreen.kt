@@ -73,6 +73,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
+import com.chalaktyper.BuildConfig
 import com.chalaktyper.data.AppSettings
 import com.chalaktyper.data.AppearanceMode
 import com.chalaktyper.data.GeminiModelOption
@@ -339,93 +340,95 @@ fun CompanionSettingsScreen(
             }
         }
 
-        // 2. Smart Reply Screen Reader Section
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Smart Reply Screen Reader",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontWeight = FontWeight.SemiBold
-                )
-                GlassCard {
-                    CheckboxSettingRow(
-                        title = "Read Chat Screens Automatically",
-                        subtitle = "Read visible incoming messages in chat apps when tapping Reply (fallback: Clipboard)",
-                        checked = settings.screenContextEnabled,
-                        onCheckedChange = onToggleScreenContext
+        // 2. Smart Reply Screen Reader Section (optional screenReader build only)
+        if (BuildConfig.HAS_SCREEN_READER) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Smart Reply Screen Reader",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.SemiBold
                     )
+                    GlassCard {
+                        CheckboxSettingRow(
+                            title = "Read Chat Screens Automatically",
+                            subtitle = "Read visible incoming messages in chat apps when tapping Reply (fallback: Clipboard)",
+                            checked = settings.screenContextEnabled,
+                            onCheckedChange = onToggleScreenContext
+                        )
 
-                    SettingsDivider()
+                        SettingsDivider()
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
                         Row(
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Forum,
-                                contentDescription = null,
-                                tint = if (systemStatus.isScreenReaderEnabled) ext.success else MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Column {
-                                Text(
-                                    text = if (systemStatus.isScreenReaderEnabled) {
-                                        "Accessibility Reader Active"
-                                    } else {
-                                        "Accessibility Permission Needed"
-                                    },
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Forum,
+                                    contentDescription = null,
+                                    tint = if (systemStatus.isScreenReaderEnabled) ext.success else MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
                                 )
-                                Text(
-                                    text = "Ephemeral in-memory only · never saved",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column {
+                                    Text(
+                                        text = if (systemStatus.isScreenReaderEnabled) {
+                                            "Accessibility Reader Active"
+                                        } else {
+                                            "Accessibility Permission Needed"
+                                        },
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = "Ephemeral in-memory only · never saved",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                context.startActivity(
-                                    Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
-                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    }
-                                )
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                        ) {
-                            Text(
-                                text = if (systemStatus.isScreenReaderEnabled) "Manage" else "Enable",
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        SupportedChatApps.displayNamesSummary.forEach { appName ->
-                            Surface(
-                                color = ext.surfaceHigh.copy(alpha = 0.85f),
-                                shape = CircleShape,
+                            OutlinedButton(
+                                onClick = {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
+                                    )
+                                },
+                                shape = RoundedCornerShape(12.dp),
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                             ) {
                                 Text(
-                                    text = appName,
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                    text = if (systemStatus.isScreenReaderEnabled) "Manage" else "Enable",
+                                    fontSize = 12.sp
                                 )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            SupportedChatApps.displayNamesSummary.forEach { appName ->
+                                Surface(
+                                    color = ext.surfaceHigh.copy(alpha = 0.85f),
+                                    shape = CircleShape,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                ) {
+                                    Text(
+                                        text = appName,
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                    )
+                                }
                             }
                         }
                     }

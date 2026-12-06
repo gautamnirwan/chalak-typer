@@ -12,6 +12,7 @@ import android.view.inputmethod.InputMethodManager
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.chalaktyper.BuildConfig
 import com.chalaktyper.ChalakApplication
 import com.chalaktyper.ai.GeminiResult
 import com.chalaktyper.data.AppSettings
@@ -23,7 +24,6 @@ import com.chalaktyper.data.KeyboardThemeAccent
 import com.chalaktyper.data.ThinkingLevelOption
 import com.chalaktyper.dictionary.DictionaryStats
 import com.chalaktyper.ime.ChalakInputMethodService
-import com.chalaktyper.ime.ScreenContextAccessibilityService
 import com.chalaktyper.ime.ScreenContextStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -107,8 +107,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
 
-        val accessibilityEnabled = isAccessibilityServiceEnabled(context) ||
-            ScreenContextStore.serviceConnected.value
+        val accessibilityEnabled = if (BuildConfig.HAS_SCREEN_READER) {
+            isAccessibilityServiceEnabled(context) || ScreenContextStore.serviceConnected.value
+        } else {
+            false
+        }
 
         _systemStatus.value = ImeSystemStatus(
             isKeyboardEnabled = enabled,
@@ -119,11 +122,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun isAccessibilityServiceEnabled(context: Context): Boolean {
+        if (!BuildConfig.HAS_SCREEN_READER) return false
         val enabledServices = Settings.Secure.getString(
             context.contentResolver,
             Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
         ) ?: return false
-        val expectedComponent = ComponentName(context, ScreenContextAccessibilityService::class.java)
+        val expectedComponent = ComponentName(
+            context.packageName,
+            "com.chalaktyper.ime.ScreenContextAccessibilityService"
+        )
         return enabledServices
             .split(':')
             .mapNotNull { ComponentName.unflattenFromString(it) }

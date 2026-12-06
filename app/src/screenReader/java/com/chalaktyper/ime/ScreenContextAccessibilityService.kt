@@ -68,7 +68,7 @@ class ScreenContextAccessibilityService : AccessibilityService() {
         }
 
         val metrics = resources.displayMetrics
-        val extracted = ScreenChatExtractor.extractFromAccessibilityTree(
+        val extracted = AccessibilityChatTreeReader.extractFromAccessibilityTree(
             rootNode = targetRoot,
             packageName = targetPackage,
             screenWidthPx = metrics.widthPixels,

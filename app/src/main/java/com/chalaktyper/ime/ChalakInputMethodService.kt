@@ -15,6 +15,7 @@ import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import com.chalaktyper.BuildConfig
 import com.chalaktyper.ChalakApplication
 import com.chalaktyper.ai.GeminiErrorType
 import com.chalaktyper.ai.GeminiResult
@@ -450,7 +451,7 @@ class ChalakInputMethodService : InputMethodService(),
         }
 
         val activeAppPkg = currentInputEditorInfo?.packageName
-        val screenContext = if (currentSettings.screenContextEnabled) {
+        val screenContext = if (BuildConfig.HAS_SCREEN_READER && currentSettings.screenContextEnabled) {
             ScreenContextStore.getFreshContextOrNull()?.takeIf { ctx ->
                 activeAppPkg == null || ctx.packageName == activeAppPkg
             }
@@ -470,14 +471,15 @@ class ChalakInputMethodService : InputMethodService(),
         }
 
         val isSupportedChat = SupportedChatApps.isSupported(activeAppPkg)
-        val needAccessibility = isSupportedChat &&
+        val needAccessibility = BuildConfig.HAS_SCREEN_READER &&
+            isSupportedChat &&
             (!currentSettings.screenContextEnabled || !ScreenContextStore.serviceConnected.value)
 
         showStatus(
-            message = if (needAccessibility) {
-                "Enable Chat Screen Reader in Settings or copy a message first."
-            } else {
-                "Copy a message or open WhatsApp / Instagram / Telegram to get replies."
+            message = when {
+                needAccessibility -> "Enable Chat Screen Reader in Settings or copy a message first."
+                BuildConfig.HAS_SCREEN_READER -> "Copy a message or open WhatsApp / Instagram / Telegram to get replies."
+                else -> "Copy an incoming message first, then tap Reply."
             },
             isError = false,
             showSettings = needAccessibility

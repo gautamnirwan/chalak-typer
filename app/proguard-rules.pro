@@ -31,9 +31,6 @@
 -keep public class com.chalaktyper.ime.ChalakInputMethodService {
     public <init>();
 }
--keep public class com.chalaktyper.ime.ScreenContextAccessibilityService {
-    public <init>();
-}
 -keep public class com.chalaktyper.ui.MainViewModel {
     public <init>(android.app.Application);
 }
