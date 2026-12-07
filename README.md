@@ -30,4 +30,4 @@ Chalak Typer is an AI-powered Android keyboard (`InputMethodService`) and Materi
    ```powershell
    .\gradlew.bat installStandardDebug
    ```
-4. Launch **Chalak Typer**, follow the **Setup** tab to enable and select **Chalak Typer AI Keyboard**, and add your Gemini API key from Google AI Studio.
+4. Launch **Chalak Typer**, follow the **Setup** tab to enable and select **Chalak Typer AI Keyboard**, and add your Gemini API key from **[Google AI Studio](https://aistudio.google.com/api-keys)**.

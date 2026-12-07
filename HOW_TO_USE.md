@@ -58,13 +58,23 @@ Open the **Chalak Typer** companion app on the **Setup** tab:
 2. Select **Chalak Typer AI Keyboard**.
    - *(At any time later while typing, you can also switch keyboards using Android's small keyboard icon in the bottom navigation bar.)*
 
-### Step 3 — Add Your Gemini API Key
-1. Create a Gemini API key in **Google AI Studio** (`aistudio.google.com`).
-2. Tap **Add API Key** (or switch to the **Settings** tab at the bottom).
-3. Paste your key (`AQ...` or `AIzaSy...`) into **API Key (DataStore Preferences)**.
-   - Tap the eye icon if you want to check the pasted text.
-4. Tap **Validate Key**.
-   - You should see `Key verified • <latency>ms` and **Connected** at the top right.
+### Step 3 — Get & Add Your Gemini API Key
+
+#### Where to get a free Gemini API key
+1. Open **[Google AI Studio — API Keys](https://aistudio.google.com/api-keys)** in your browser and sign in with your Google account.
+2. Accept the Terms of Service if prompted:
+   - **First-time users**: Google AI Studio automatically creates a default Google Cloud project and API key for you — click the key row and tap **Copy key**.
+   - **Returning / Google Cloud users**: Click **Create API key** and choose a project. *(If no projects show up, open **Dashboard → Projects → Import projects** in Google AI Studio first to import your Google Cloud project.)*
+3. Copy the generated key (keys start with **`AQ...`** for modern Google AI Studio authorization keys, or **`AIzaSy...`** for API-restricted standard keys).
+   - **Important**: The Gemini API rejects **unrestricted** standard keys (`AIzaSy...` without API restrictions). Creating a new key in Google AI Studio (`AQ...`) avoids this automatically.
+   - The default **Gemini 4 Hydrogen** model works on Google AI Studio's free tier, whereas **Gemini 4 Neon** is not available on the free tier and requires billing enabled via **Set up billing** on the API Keys page.
+
+#### Add the key in Chalak Typer
+1. In Chalak Typer, tap **Add API Key** on the **Setup** tab (or switch to the **Settings** tab at the bottom).
+2. Paste your copied key into **API Key (DataStore Preferences)**.
+   - Tap the eye icon if you want to inspect the pasted characters.
+3. Tap **Validate Key**.
+   - You should see `Key verified • <latency>ms` and **Connected** in the top-right badge.
 
 ### Optional Permissions & Setup Playground
 - **Microphone (for AI Voice Typing)**: On the **Setup** tab, tap **Allow Mic** and grant audio recording permission.
@@ -242,7 +252,7 @@ Create custom AI rewrite presets that appear alongside the built-in tones on you
 | **Play Protect blocks installation** | Make sure you downloaded **`ChalakTyper.apk`** (not `ChalakTyper-ScreenReader.apk`). If you see *"Play Protect doesn't recognize this app's developer"*, tap **More details → Install anyway**. |
 | **`App not installed` error** | Uninstall any older or differently signed copy of Chalak Typer first, then reinstall `ChalakTyper.apk`. |
 | **`HTTP 503` / servers overloaded** | Chalak Typer automatically retries transient 500/502/503/504 errors up to 2 times. If Google's servers remain busy, tap **Retry** or switch to **Gemini 3.5 Flash-Lite** or **Gemini 4 Hydrogen** in Settings. |
-| **Invalid API key (`401` / `403`)** | Re-copy your key from Google AI Studio without extra spaces, check your quota or billing in AI Studio, and tap **Validate Key**. |
+| **Invalid API key (`401` / `403`)** | Get a fresh key at [aistudio.google.com/api-keys](https://aistudio.google.com/api-keys) (avoid unrestricted `AIzaSy...` standard keys), paste it without extra spaces, check quota or billing in AI Studio, and tap **Validate Key**. |
 | **Smart Reply asks you to copy a message first** | In the standard APK, copy the incoming message first, then tap **Reply**. |
 | **Voice typing requests Microphone permission** | Open **Chalak Typer → Setup → Allow Mic** (or grant Microphone permission in Android App Info). |
 | **Gboard words didn't sync automatically** | Check that **Gboard → Settings → Dictionary → Personal dictionary** actually has saved words, export it as `.zip`, and import it under **Chalak Typer → Settings → Import Gboard Dictionary**. |
