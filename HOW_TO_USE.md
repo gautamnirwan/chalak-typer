@@ -28,7 +28,7 @@ Open the [Latest Release](https://github.com/gautamnirwan/chalak-typer/releases/
 | **`ChalakTyper.apk`** *(Recommended)* | Nearly everyone — normal installation via browser or file manager | Reads the message you **copied to the clipboard** |
 | **`ChalakTyper-ScreenReader.apk`** | Power users who install via **ADB / Shizuku** | Adds Android `ScreenContextAccessibilityService` to read visible chat threads automatically (with clipboard fallback) |
 
-> **Why two APKs?** Google Play Protect's *Enhanced Fraud Protection* on modern Android versions automatically blocks browser/WhatsApp/file-manager sideloads that declare `BIND_ACCESSIBILITY_SERVICE`. Keeping `ChalakTyper.apk` completely free of Accessibility permissions avoids that block.
+> **Why two APKs?** On modern Android versions, Google Play Protect's *Enhanced Fraud Protection* automatically blocks apps sideloaded from browsers, WhatsApp, or file managers if they declare `BIND_ACCESSIBILITY_SERVICE`. Keeping `ChalakTyper.apk` free of Accessibility permissions prevents that automatic block.
 
 ---
 
@@ -51,12 +51,12 @@ Open the **Chalak Typer** companion app on the **Setup** tab:
 ### Step 1 — Enable in Settings
 1. Tap **Open Keyboard Settings** on the **1. Enable in Settings** card.
 2. Turn **ON** **Chalak Typer AI Keyboard**.
-3. Confirm Android's standard third-party keyboard notice.
+3. Confirm Android's standard third-party keyboard prompt.
 
 ### Step 2 — Switch Keyboard
 1. Return to Chalak Typer and tap **Choose Input Method** on the **2. Switch Keyboard** card.
 2. Select **Chalak Typer AI Keyboard**.
-   - *(Anytime later while typing, you can also switch keyboards using Android's small keyboard icon in the bottom navigation bar.)*
+   - *(At any time later while typing, you can also switch keyboards using Android's small keyboard icon in the bottom navigation bar.)*
 
 ### Step 3 — Add Your Gemini API Key
 1. Create a Gemini API key in **Google AI Studio** (`aistudio.google.com`).
@@ -68,10 +68,10 @@ Open the **Chalak Typer** companion app on the **Setup** tab:
 
 ### Optional Permissions & Setup Playground
 - **Microphone (for AI Voice Typing)**: On the **Setup** tab, tap **Allow Mic** and grant audio recording permission.
-- **Chat Screen Reader** *(only visible in `ChalakTyper-ScreenReader.apk`)*: Tap **Enable Chat Reader** to enable **Chalak Typer Chat Context Reader** in Android Accessibility Settings.
-- **Test Keyboard Here** *(bottom of Setup tab)*:
+- **Chat Screen Reader** *(only visible in `ChalakTyper-ScreenReader.apk`)*: Tap **Enable Chat Reader**, then turn on **Chalak Typer Chat Context Reader** in Android's Accessibility settings.
+- **Test Keyboard Here** *(bottom of the Setup tab)*:
   - Tap **Load typo draft**, tap inside the text field, then tap **Fix** or **Tone** on the keyboard toolbar.
-  - Tap **Copy message for Reply**, open the keyboard in the text field, and tap **Reply** on the toolbar to preview Smart Reply.
+  - Tap **Copy message for Reply**, tap the text field to open the keyboard, and then tap **Reply** on the toolbar to preview Smart Reply.
 
 ---
 
@@ -81,12 +81,12 @@ Open the **Chalak Typer** companion app on the **Setup** tab:
 - **`?123`**: Switch to **Symbols 1** (top number row + `@ # $ _ & - + ( ) / * " ' : ; ! ?`).
 - **`=\<`** *(from Symbols 1)*: Switch to **Symbols 2** (`₹ £ € ¥ ~ | √ π ÷ × % © ® ™ ✓ [ ] < >`).
 - **`ABC`**: Return to letters.
-- **Emoji key** *(bottom row smiley icon)*: Opens the emoji picker with **🕒 Recent**, **😀 Smileys**, **👋 Gestures**, **❤️ Hearts**, **🚀 Objects**, and **☑️ Symbols**, plus `ABC` and repeat Backspace.
+- **Emoji key** *(bottom-row smiley icon)*: Opens the emoji picker with **🕒 Recent**, **😀 Smileys**, **👋 Gestures**, **❤️ Hearts**, **🚀 Objects**, and **☑️ Symbols**, plus **ABC** and repeat-to-delete **Backspace**.
 
 ### Typing Shortcuts & Gestures
 - **Shift / Caps Lock**:
-  - **Single tap**: Capitalize next letter.
-  - **Double-tap** or **long-press Shift**: Lock **Caps Lock**. Tap again to turn off.
+  - **Single tap**: Capitalizes the next letter.
+  - **Double-tap** or **long-press Shift**: Locks **Caps Lock** on. Tap again to turn it off.
 - **Long-press Character Alternates**: Press and hold a key, then slide to pick an alternate character:
   - **`q`–`p`**: Digits `1`–`0` (plus accents on `e`, `y`, `u`, `i`, `o`).
   - **Letters**: Accents on `a`, `s`, `c`, `n` and quick symbols (`@ # $ _ & - + ( ) * " ' : ; ! ?`).
@@ -96,8 +96,8 @@ Open the **Chalak Typer** companion app on the **Setup** tab:
 - **Spacebar Cursor Sliding**: Touch and drag left/right on the Spacebar (`◀ Move Cursor ▶`) to move the text cursor one character at a time without tapping inside the text box.
 - **Smart Backspace**:
   - **Tap** to delete one character.
-  - **Press & hold** to repeat-delete; after 16 ticks it accelerates to delete whole words at a time, and immediately stops haptic vibration once the field is empty or you lift your finger.
-- **Dedicated Number Row**: `1`–`0` stays pinned above QWERTY by default (can be toggled off under **Settings → Dedicated Number Row**).
+  - **Press and hold** to delete continuously; after 16 ticks, it speeds up to delete whole words at a time, and stops vibrating immediately once the field is empty or you lift your finger.
+- **Dedicated Number Row**: The `1`–`0` number row stays pinned above the QWERTY keys by default (this can be toggled off under **Settings → Dedicated Number Row**).
 
 ---
 
@@ -110,13 +110,13 @@ The scrollable **Top AI Toolbar** sits at the top of the keyboard deck. Unless y
 2. Tap **Fix**.
 3. Review the corrected text in the **Preview Banner**:
    - **Replace**: Replaces your text/selection with the fix.
-   - **Retry** *(circular arrow)*: Regenerates another suggestion.
+   - **Retry** *(circular arrow)*: Generates another suggestion.
    - **Cancel**: Keeps your original text.
-4. After replacing, an **Undo** chip appears on the toolbar in case you want to revert to the original text.
+4. After you tap **Replace**, an **Undo** chip appears on the toolbar in case you want to revert to your original text.
 
 ### Tone (Rewrite Style & Custom Prompts)
 1. Tap **Tone** on the toolbar.
-2. Pick a built-in pill or any custom prompt you created:
+2. Pick a built-in tone pill or any custom prompt you have created:
    - Built-in: **💼 Professional**, **😎 Casual**, **🤝 Polite**, **✂️ Shorten**, **😄 Funny**, **🙃 Sarcastic**
 3. Review the preview banner and tap **Replace** (or **Retry** / **Cancel**).
 
@@ -126,23 +126,23 @@ The scrollable **Top AI Toolbar** sits at the top of the keyboard deck. Unless y
   2. Tap the reply text box and tap **Reply** on the keyboard toolbar.
   3. Tap one of the 3 generated replies (**Positive**, **Neutral**, **Negative**) to insert it.
 - **ScreenReader APK (`ChalakTyper-ScreenReader.apk`)**:
-  - With **Chalak Typer Chat Context Reader** enabled, tap **Reply** directly inside supported chat apps to read recent visible lines automatically (falls back to clipboard if nothing was captured).
+  - With **Chalak Typer Chat Context Reader** enabled, tap **Reply** directly inside supported chat apps to read recent visible lines automatically (it falls back to the clipboard if no on-screen messages are captured).
 
 ### Translate (+ Auto-Translate on Send)
 - **Single tap on `Translate`**: Opens the translation panel (`EN → <Target Language>`):
-  - Pick from **16 languages**: Spanish, French, German, Hindi, Hinglish, Japanese, Korean, Chinese (Simplified), Portuguese, Italian, Arabic, Russian, Dutch, Turkish, Indonesian, English.
-  - Tap **Translate Draft** to preview the translation and tap **Replace**.
+  - Pick from **16 languages**: Spanish, French, German, Hindi, Hinglish, Japanese, Korean, Chinese (Simplified), Portuguese, Italian, Arabic, Russian, Dutch, Turkish, Indonesian, and English.
+  - Tap **Translate Draft** to preview the translation, then tap **Replace**.
 - **Long-press on `Translate`**: Translates your current draft immediately without opening the language selector panel.
 - **Auto-Translate on Send (`Auto: ON`)**:
   1. Turn **Auto: ON** in the Translate bar (or enable **Auto-Translate on Send** in **Settings**).
-  2. The toolbar chip updates to **`Auto · <CODE>`** (for example `Auto · ES`) and the spacebar shows `🌐 Auto • <Language>`.
-  3. Write your message in your native language and tap the keyboard's **Send / Search / Go / Next / Done** action button — Chalak Typer translates the draft into the target language first and then submits it. *(Pressing standard `Enter ↵` in a plain multiline box adds a newline instead of auto-sending.)*
+  2. The toolbar chip updates to **`Auto · <CODE>`** (for example, `Auto · ES`), and the spacebar shows `🌐 Auto • <Language>`.
+  3. Write your message and tap the keyboard's **Send**, **Search**, **Go**, **Next**, or **Done** action key; Chalak Typer translates the draft into your target language first and then submits it. *(Pressing standard `Enter ↵` in a plain multiline box adds a newline instead of auto-sending.)*
 
 ### 🎤 AI Voice Typing (Right Circular Mic Button)
 1. Make sure **Allow Mic** was granted in **Setup**.
 2. Tap the circular **Mic** icon at the top-right of the toolbar.
-3. Speak naturally — live partial speech appears inside the **AI Voice Typing** card.
-4. When you finish speaking (or tap **Insert**), Chalak Typer uses Gemini to remove filler words and add proper punctuation, then inserts the cleaned text.
+3. Speak naturally; your live transcript appears inside the **AI Voice Typing** card.
+4. When you finish speaking (or tap **Insert**), Chalak Typer sends the speech to Gemini to remove filler words and add proper punctuation, then inserts the cleaned text.
    - *Safety fallback*: If your network or API key fails, your **raw speech transcript** is still inserted so your dictated words are never lost.
    - Tap **Cancel** anytime to discard.
 
@@ -150,23 +150,23 @@ The scrollable **Top AI Toolbar** sits at the top of the keyboard deck. Unless y
 
 ## 6. Predictive Word Suggestions & Gboard Dictionary Sync
 
-When **Predictive Word Strip** is enabled in **Settings**, up to **3 suggestion pills** appear right above the keyboard keys. Tap any pill to complete the current word (or insert a predicted next word) with a trailing space.
+When **Predictive Word Strip** is enabled in **Settings**, up to **3 suggestion pills** appear right above the keyboard keys. Tap any pill to complete the current word (or insert a predicted next word), followed by a trailing space.
 
 Android blocks third-party keyboards from directly reading Gboard's private auto-learned cache, so Chalak Typer combines multiple sources automatically:
 
 1. **On-Device Word & Next-Word History (`Learn On-Device Word History`)**:
-   - Learns words (2–32 characters) and 2-word pairs locally on your phone after you press space/punctuation or pick a suggestion.
-   - Automatically **skips** passwords, OTPs/digit-heavy strings (> 2 digits), URLs (`://`), emails (`@`), and API keys (`AQ.`, `AIza`).
+   - Learns words (2–32 characters) and 2-word pairs locally on your phone after you press the spacebar, enter punctuation, or tap a suggestion.
+   - Automatically **skips** passwords, OTPs or digit-heavy strings (> 2 digits), URLs (`://`), emails (`@`), and API keys (`AQ.`, `AIza`).
 2. **Android Personal Dictionary (`Sync Android User Dictionary`)**:
-   - Automatically syncs words and shortcuts stored in Android's system User Dictionary (you can trigger a refresh anytime with **Sync System Dict** in Settings).
+   - Automatically syncs words and shortcuts stored in Android's system User Dictionary (you can also tap **Sync System Dict** in Settings to refresh it at any time).
 3. **Import Your Gboard Personal Dictionary (`.zip` or `.txt`)**:
    - On your phone, open **Gboard → Settings → Dictionary → Personal dictionary → Export** (exports a `.zip` file).
    - Open **Chalak Typer → Settings → Word Suggestions & Dictionary Sync**.
    - Tap **Import** beside **Import Gboard Dictionary** and select your exported `.zip` (or `.txt`/`.tsv`) file.
-   - **Shortcuts**: Any Gboard text shortcuts (e.g. `omw` → `On my way!`) appear with a **`⚡`** badge on the suggestion strip when you type the shortcut!
-4. **English & Hinglish Baseline Vocabulary**: Built-in everyday conversational starters and common words.
+   - **Shortcuts**: Any Gboard text shortcuts (e.g., `omw` → `On my way!`) appear with a **`⚡`** badge on the suggestion strip when you type the shortcut.
+4. **English & Hinglish Baseline Vocabulary**: Includes built-in everyday conversational starters and common words.
 
-You can clear learned history or imported Gboard entries anytime using **Clear History** or **Clear Gboard Import** in Settings.
+You can clear your learned history or imported Gboard entries at any time using **Clear History** or **Clear Gboard Import** in Settings.
 
 ---
 
@@ -181,7 +181,7 @@ Tap the pinned **Clipboard icon** (next to the Mic icon on the top-right of the 
 - **Clear**: Removes all **unpinned** clips while keeping pinned ones.
 - **ABC**: Returns to the letter keyboard.
 
-*(You can turn off clipboard saving or wipe all saved clips under **Settings → Clipboard History Manager**.)*
+You can turn off clipboard saving or wipe all saved clips under **Settings → Clipboard History Manager**.
 
 ---
 
@@ -194,7 +194,7 @@ Tap the pinned **Clipboard icon** (next to the Mic icon on the top-right of the 
    - **Drag Left or Right Edge**: Adjust **Keyboard Width** (`70%`–`100%`) for one-handed typing.
    - **Drag Bottom Edge**: Lift the keyboard upward from the bottom (`0`–`100 dp`).
    - **Drag Center Grip (`✥ Drag to Move`)**: Slide the narrowed keyboard left/right across the screen and adjust vertical lift freely.
-3. Or tap quick presets in the Resize card: **`◀ Left 82%`**, **`Full 100%`**, **`Right 82% ▶`**, **`Reset`**, or **`Done`**.
+3. You can also tap quick presets in the Resize card: **`◀ Left 82%`**, **`Full 100%`**, **`Right 82% ▶`**, **`Reset`**, or **`Done`**.
 
 ### Method B: Fine-Tune in Settings
 Open **Chalak Typer → Settings → Keyboard Size & Position** to see a live mini screen preview and adjust presets or sliders for **Keyboard Height**, **Keyboard Width**, **Horizontal Position**, and **Vertical Position (Bottom Lift)**.
@@ -211,12 +211,12 @@ Open **Chalak Typer → Settings → Keyboard Size & Position** to see a live mi
     - **Gemini 3.8 Flash** *(High intelligence Flash model)*
     - **Gemini 4 Neon** *(Paid tier frontier model)*
   - **Thinking Depth**: **Minimal (Flash-Lite)** *(active only when Flash-Lite is selected)*, **Low (Fastest for Hydrogen)**, **Medium (Balanced)**.
-- **Translation**: Target Language, **Preserve Original Tone**, **Auto-Translate on Send**.
+- **Translation**: Target Language (16 languages), **Preserve Original Tone**, and **Auto-Translate on Send**.
 - **Keyboard & Haptics**:
-  - **Haptic Feedback**: Off / **Light** (`10ms`) / **Medium** (`18ms`) / **Strong** (`28ms`)
-  - **Keypress Sound**, **Key Preview Popup**, **Dedicated Number Row**, **Auto-Capitalize Sentences**
-  - **Appearance**: **Dark**, **Light**, **System**
-  - **Accent Theme**: **Ocean Blue**, **Cyber Teal**, **Midnight Violet**, **Amber Carbon**
+  - **Haptic Feedback**: **Off** / **Light** (`10 ms`) / **Medium** (`18 ms`) / **Strong** (`28 ms`)
+  - **Keypress Sound**, **Key Preview Popup**, **Dedicated Number Row**, and **Auto-Capitalize Sentences**
+  - **Appearance**: **Dark**, **Light**, and **System**
+  - **Accent Theme**: **Ocean Blue**, **Cyber Teal**, **Midnight Violet**, and **Amber Carbon**
 
 ### Tones Tab
 Create custom AI rewrite presets that appear alongside the built-in tones on your keyboard:
@@ -224,7 +224,7 @@ Create custom AI rewrite presets that appear alongside the built-in tones on you
 2. Enter a **Chip Label** (e.g., `Executive Brief` or `Dev Standup`).
 3. Enter a **Gemini System Instruction** (e.g., `Rewrite as 2 crisp bullet points with zero fluff...`).
 4. Tap **Save Custom Prompt**.
-5. Custom prompts can be edited or deleted anytime from **Saved Custom Prompts**.
+5. You can edit or delete custom prompts at any time under **Saved Custom Prompts**.
 
 ---
 
@@ -239,10 +239,10 @@ Create custom AI rewrite presets that appear alongside the built-in tones on you
 
 | Problem | How to Fix It |
 | :--- | :--- |
-| **Play Protect blocks installation** | Make sure you downloaded **`ChalakTyper.apk`** (not `ChalakTyper-ScreenReader.apk`). If you see *"doesn't recognize this app's developer"*, tap **More details → Install anyway**. |
-| **`App not installed` error** | Uninstall any older/differently-signed copy of Chalak Typer first, then reinstall `ChalakTyper.apk`. |
-| **`HTTP 503` / servers overloaded** | Chalak Typer automatically retries transient 500/502/503/504 errors up to 2 times. If Google's servers remain busy, tap **Retry** or switch to **Gemini 3.5 Flash-Lite** / **Gemini 4 Hydrogen** in Settings. |
-| **Invalid API key (`401` / `403`)** | Re-copy your key from Google AI Studio without extra spaces, check quota/billing in AI Studio, and tap **Validate Key**. |
-| **Smart Reply says copy a message first** | In the standard APK, copy the incoming message first, then tap **Reply**. |
-| **Voice typing says Mic permission needed** | Open **Chalak Typer → Setup → Allow Mic** (or grant Microphone in Android App Info). |
+| **Play Protect blocks installation** | Make sure you downloaded **`ChalakTyper.apk`** (not `ChalakTyper-ScreenReader.apk`). If you see *"Play Protect doesn't recognize this app's developer"*, tap **More details → Install anyway**. |
+| **`App not installed` error** | Uninstall any older or differently signed copy of Chalak Typer first, then reinstall `ChalakTyper.apk`. |
+| **`HTTP 503` / servers overloaded** | Chalak Typer automatically retries transient 500/502/503/504 errors up to 2 times. If Google's servers remain busy, tap **Retry** or switch to **Gemini 3.5 Flash-Lite** or **Gemini 4 Hydrogen** in Settings. |
+| **Invalid API key (`401` / `403`)** | Re-copy your key from Google AI Studio without extra spaces, check your quota or billing in AI Studio, and tap **Validate Key**. |
+| **Smart Reply asks you to copy a message first** | In the standard APK, copy the incoming message first, then tap **Reply**. |
+| **Voice typing requests Microphone permission** | Open **Chalak Typer → Setup → Allow Mic** (or grant Microphone permission in Android App Info). |
 | **Gboard words didn't sync automatically** | Check that **Gboard → Settings → Dictionary → Personal dictionary** actually has saved words, export it as `.zip`, and import it under **Chalak Typer → Settings → Import Gboard Dictionary**. |
